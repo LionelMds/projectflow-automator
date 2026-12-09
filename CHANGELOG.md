@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.85
+
 - Heures : nouvel onglet « Heures », la fiche d'heures de chacun, sans lien avec le planning.
   Une ligne par jour et par n° de projet, comme l'ancienne fiche Excel. Les jours sont deja
   poses : on choisit le jour, on ne tape jamais de date. Ctrl+Entree ajoute une ligne au meme
