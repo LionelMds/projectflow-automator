@@ -2526,12 +2526,15 @@ class ProjectFlowController:
             self._error(f"L'operation n'a pas pu etre terminee : {error}")
 
     async def aclose(self) -> None:
+        # Closing from the first line: the save below gives the loop back, and a task that
+        # fails meanwhile must not open an error dialog on a window that is going away
+        # (nobody answers it: the application would never exit).
+        self._closing = True
         # The timesheets send their last edits before anything is cancelled.
         try:
             await asyncio.wait_for(self._heures.aclose(), HEURES_CLOSE_TIMEOUT)
         except TimeoutError:
             get_logger(__name__).warning("heures.close_timeout")
-        self._closing = True
         for task in list(self._heures_tasks):
             task.cancel()
         tasks = {

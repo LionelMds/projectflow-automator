@@ -733,6 +733,37 @@ async def test_connection_check_stays_hidden_without_microsoft_features(qtbot) -
     await controller.aclose()
 
 
+@pytest.mark.asyncio
+async def test_closing_opens_no_error_dialog_while_the_timesheets_save(qtbot, monkeypatch) -> None:
+    """A task that fails during the last save of the timesheets stays silent.
+
+    The save gives the event loop back; a modal error opened then would wait for an
+    answer on a closing window, and the application would never exit.
+    """
+    shown: list[tuple[object, ...]] = []
+    monkeypatch.setattr(
+        "projectflow.ui.controller.QMessageBox.critical", lambda *args: shown.append(args)
+    )
+    config = AppConfig()
+    window = MainWindow(config)
+    qtbot.addWidget(window)
+    services = ServiceContainer(config, repertoire_service=ControlledRepertoire())  # type: ignore[arg-type]
+    controller = ProjectFlowController(window=window, config=config, services=services)
+
+    async def slow_last_save() -> None:
+        await asyncio.sleep(0.05)
+
+    async def failing() -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(controller.heures, "aclose", slow_last_save)
+    controller._schedule_task(failing())  # noqa: SLF001
+
+    await controller.aclose()
+
+    assert shown == []
+
+
 @pytest.mark.parametrize("confirmed", [True, False])
 def test_full_reset_quits_only_after_confirmation(qtbot, monkeypatch, confirmed: bool) -> None:  # noqa: FBT001
     config = AppConfig()
