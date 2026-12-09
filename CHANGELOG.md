@@ -2,8 +2,13 @@
 
 ## Unreleased
 
-## 0.1.85
+## 0.1.86
 
+- Remplace la 0.1.85, etiquetee mais jamais publiee : ses tests restaient bloques sur le
+  serveur de publication. Les nouveautes « Heures » ci-dessous arrivent avec cette version.
+- Fermeture : une operation qui echoue pendant le dernier enregistrement des fiches d'heures
+  n'ouvre plus de fenetre d'erreur sur une application en train de se fermer. Cette fenetre,
+  a laquelle personne ne pouvait repondre, empechait ProjectFlow de quitter.
 - Heures : nouvel onglet « Heures », la fiche d'heures de chacun, sans lien avec le planning.
   Une ligne par jour et par n° de projet, comme l'ancienne fiche Excel. Les jours sont deja
   poses : on choisit le jour, on ne tape jamais de date. Ctrl+Entree ajoute une ligne au meme
