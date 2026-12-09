@@ -36,6 +36,11 @@ MicrosoftState = Literal["hidden", "checking", "connected", "warning", "disconne
 MICROSOFT_SIGN_IN_LABEL = "Se connecter à Microsoft"
 PLANNING_TAB_TEXT: Final = "Planning"
 HEURES_TAB_TEXT: Final = "Heures"
+ATELIER_TAG: Final = "Poste atelier"
+ATELIER_TAG_TOOLTIP: Final = (
+    "Poste atelier : planning en consultation et fiches d'heures. "
+    "Se change dans Paramètres > Utilisateur."
+)
 # Below this window width the header shortens its texts to stay on one line down to the
 # minimum width (1000 px): nav « Répertoire », no account.
 NAV_COMPACT_WIDTH: Final = 1100
@@ -112,9 +117,8 @@ class MainWindow(QMainWindow):
         central_layout.addWidget(rule())
         central_layout.addWidget(tabs, 1)
         self.setCentralWidget(central)
-        self.apply_config_labels()
-
         self._build_shortcuts()
+        self.apply_config_labels()
         self._connect_signals()
 
     def _build_header(self) -> QWidget:
@@ -235,6 +239,33 @@ class MainWindow(QMainWindow):
             nav_button.setChecked(True)
 
     @property
+    def atelier(self) -> bool:
+        """Workshop poste: only the planning and the timesheets are offered."""
+        return self._config.is_atelier
+
+    def office_tabs(self) -> tuple[QWidget, ...]:
+        """Tabs of the office work, hidden on a workshop poste."""
+        return (self.creation_tab, self.sortie_tab, self.repertoire_tab)
+
+    def _apply_role(self) -> None:
+        """Show the tabs of this poste: all of them, or planning and timesheets only."""
+        atelier = self.atelier
+        hidden = self.office_tabs() if atelier else ()
+        if self.tabs.currentWidget() in hidden:
+            # Left before it is hidden: Qt would otherwise walk through the next tabs one
+            # by one, and showing the repertoire reads it. The workshop comes for its hours.
+            self.tabs.setCurrentWidget(self.heures_tab)
+        for index in range(self.tabs.count()):
+            visible = self.tabs.widget(index) not in hidden
+            self.tabs.setTabVisible(index, visible)
+            nav_button = self._nav_group.button(index)
+            if nav_button is not None:
+                nav_button.setVisible(visible)
+        self.heures_tab.set_office_poste(office=not atelier)
+        self._sync_nav(self.tabs.currentIndex())
+        self._update_shortcuts(self.tabs.currentIndex())
+
+    @property
     def planning_index(self) -> int:
         return self.tabs.indexOf(self.planning_tab)
 
@@ -286,7 +317,11 @@ class MainWindow(QMainWindow):
 
     def _update_shortcuts(self, index: int) -> None:
         # Ctrl+S in the planning or the timesheets must never launch « Réécrire la fiche ».
-        enabled = self.tabs.widget(index) not in {self.planning_tab, self.heures_tab}
+        # A workshop poste has no creation form at all.
+        enabled = not self.atelier and self.tabs.widget(index) not in {
+            self.planning_tab,
+            self.heures_tab,
+        }
         for action in self._creation_actions:
             action.setEnabled(enabled)
 
@@ -328,6 +363,11 @@ class MainWindow(QMainWindow):
             _invalidate_layout(self._header_layout)
 
     def _refresh_repertoire_tag(self) -> None:
+        if self.atelier:
+            # Where the repertoire lives is no business of the workshop.
+            self.repertoire_tag.setText(ATELIER_TAG)
+            self.repertoire_tag.setToolTip(ATELIER_TAG_TOOLTIP)
+            return
         location = _repertoire_location(self._config)
         self.repertoire_tag.setText(
             location if self._compact_header else f"Répertoire · {location}",
@@ -399,6 +439,7 @@ class MainWindow(QMainWindow):
             self._applied_planner_config = self._config.planner.model_copy(deep=True)
         self.creation_tab.apply_cad_config(self._config.cad)
         self.creation_tab.set_user_initials(self._config.user.initials)
+        self._apply_role()
         self._apply_header_mode()
 
     def set_background_mode_enabled(self, *, enabled: bool) -> None:
@@ -412,7 +453,8 @@ class MainWindow(QMainWindow):
         self.activateWindow()
 
     def show_creation_tab(self) -> None:
-        self.tabs.setCurrentWidget(self.creation_tab)
+        if not self.atelier:
+            self.tabs.setCurrentWidget(self.creation_tab)
         self.show_and_raise()
 
     def request_quit(self) -> None:

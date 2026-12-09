@@ -1456,8 +1456,18 @@ class PlanningTab(QWidget):
         self.badge.set_status(status)
         self._fit_toolbar()
 
-    def set_read_only(self, read_only: bool, message: str = "") -> None:  # noqa: FBT001
-        """Block the edits (offline, missing permission…), with the reason in a banner."""
+    def set_read_only(
+        self,
+        read_only: bool,  # noqa: FBT001
+        message: str = "",
+        *,
+        banner: bool = True,
+    ) -> None:
+        """Block the edits (offline, missing permission…), with the reason in a banner.
+
+        ``banner=False`` for a poste that only consults the planning: nothing is wrong,
+        the status line says « lecture seule » and that is enough.
+        """
         self._read_only = read_only
         self.grid.set_read_only(read_only, reason=message)
         self.backlog.set_read_only(read_only)
@@ -1467,6 +1477,7 @@ class PlanningTab(QWidget):
         )
         if read_only:
             self.editor.close_editor()
+        if read_only and banner:
             self.read_only_banner.show_error(
                 f"{READ_ONLY_TITLE} : {message}" if message else READ_ONLY_TITLE
             )

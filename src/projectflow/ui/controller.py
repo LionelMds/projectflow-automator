@@ -119,6 +119,9 @@ PLANNING_CLOSE_TIMEOUT_SECONDS = 15.0
 PlannerOptions = tuple[list[PlannerBucketOption], list[PlannerMemberOption]]
 PlannerMembers = tuple[PlannerMember, ...]
 Notifier = Callable[[str, str], None]
+RoleObserver = Callable[[bool], None]
+"""Told whether this poste is the workshop's, at once and whenever the settings change it."""
+ATELIER_REFUSAL = "Indisponible sur le poste atelier."
 """Shows a title and a message outside the window (the tray icon's balloon)."""
 ActionArgs = ParamSpec("ActionArgs")
 ReadKey = TypeVar("ReadKey")
@@ -222,6 +225,7 @@ class ProjectFlowController:
         self._member_tasks: dict[tuple[int, str], asyncio.Task[PlannerMembers]] = {}
         self._notify: Notifier | None = None
         self._notify_alert: Notifier | None = None
+        self._role_observer: RoleObserver | None = None
         self._showing_in_repertoire = False
         self._repertoire_load_task: asyncio.Task[Any] | None = None
         self._background_tasks: set[asyncio.Task[None]] = set()
@@ -281,10 +285,41 @@ class ProjectFlowController:
             ),
         )
         self._window.tabs.currentChanged.connect(self._on_tab_shown)
+        self._apply_role()
 
     @property
     def heures(self) -> HeuresController:
         return self._heures
+
+    # ---------------------------------------------------------------- role ----
+
+    def set_role_observer(self, observer: RoleObserver | None) -> None:
+        """Tell ``observer`` now, and at every change, whether the poste is the workshop's."""
+        self._role_observer = observer
+        if observer is not None:
+            observer(self._config.is_atelier)
+
+    def _apply_role(self) -> None:
+        """Give the planning and the tray the role of this poste (office or workshop)."""
+        atelier = self._config.is_atelier
+        if self._planning is not None:
+            self._planning.set_consultation(atelier)
+        if self._role_observer is not None:
+            self._role_observer(atelier)
+
+    def _office_only(self) -> bool:
+        """Whether an action of the office work may run; says no on a workshop poste."""
+        if not self._config.is_atelier:
+            return True
+        window = self._window
+        if window.tabs.currentWidget() is window.planning_tab:
+            window.planning_tab.show_toast(ATELIER_REFUSAL)
+        self._log(f"-> {ATELIER_REFUSAL}")
+        return False
+
+    def start_shown_tab(self) -> None:
+        """Start what the tab shown at launch needs (the timesheets on a workshop poste)."""
+        self._on_tab_shown(self._window.tabs.currentIndex())
 
     def _on_tab_shown(self, index: int) -> None:
         if self._window.tabs.widget(index) is self._window.heures_tab:
@@ -687,6 +722,8 @@ class ProjectFlowController:
     # ------------------------------------------------- dossier by number ----
 
     def open_project_dir(self, number_text: str) -> None:
+        if not self._office_only():
+            return
         try:
             number = parse_project_number(number_text)
         except ValueError as exc:
@@ -695,6 +732,8 @@ class ProjectFlowController:
         self._open_number_dir(number)
 
     def open_project_fiche(self, number_text: str) -> None:
+        if not self._office_only():
+            return
         if self._mutation_busy:
             self._log("-> Patientez jusqu'a la fin de l'operation avant d'ouvrir la fiche.")
             return
@@ -714,6 +753,8 @@ class ProjectFlowController:
         self._log(f"+ Fiche ouverte: {fiche_path.name}")
 
     def load_in_creation(self, number_text: str) -> None:
+        if not self._office_only():
+            return
         try:
             number = parse_project_number(number_text)
         except ValueError as exc:
@@ -723,6 +764,8 @@ class ProjectFlowController:
             self._window.show_creation_tab()
 
     def prepare_sortie(self, number_text: str) -> None:
+        if not self._office_only():
+            return
         try:
             number = parse_project_number(number_text)
         except ValueError as exc:
@@ -734,6 +777,8 @@ class ProjectFlowController:
         self._schedule_task(self.load_sortie_dossier())
 
     def show_in_repertoire(self, number_text: str) -> None:
+        if not self._office_only():
+            return
         try:
             number = parse_project_number(number_text)
         except ValueError as exc:
@@ -1744,6 +1789,8 @@ class ProjectFlowController:
 
     def open_dossier_link(self, link: str) -> None:
         """Open the folder named by a « projectflow:// » link clicked in a fiche."""
+        if not self._office_only():
+            return
         try:
             folder = open_dossier_link(
                 link,
@@ -1756,6 +1803,10 @@ class ProjectFlowController:
         self._log(f"+ Dossier ouvert depuis un lien: {folder}")
 
     def open_repertoire(self) -> None:
+        if self._office_only():
+            self._open_repertoire()
+
+    def _open_repertoire(self) -> None:
         repertoire = self._config.paths.repertoire_chantier
         display_path = repertoire.open_path.strip() or repertoire.display_path.strip()
         if not display_path and not repertoire.is_configured:
@@ -1817,7 +1868,9 @@ class ProjectFlowController:
         previous_repertoire = self._config.paths.repertoire_chantier.model_copy(deep=True)
         previous_heures = self._config.paths.fiche_heures.model_copy(deep=True)
         previous_planner = self._config.planner.model_copy(deep=True)
+        previous_role = self._config.user.role
         dialog.apply_to_config(self._config)
+        role_changed = self._config.user.role != previous_role
         app = QApplication.instance()
         if isinstance(app, QApplication) and app.styleSheet():
             apply_theme(app, self._config.appearance)
@@ -1844,10 +1897,11 @@ class ProjectFlowController:
         if planner_changed:
             self._reset_planner_connection()
         self._window.apply_config_labels()
+        self._apply_role()
         self._save_config_if_available()
         self._log("+ Parametres enregistres")
         self._log_integration_settings()
-        if repertoire_changed or planner_changed:
+        if repertoire_changed or planner_changed or role_changed:
             self.request_connection_check()
 
     def _settings_dialog(self, section: str | None) -> SettingsDialog:

@@ -20,6 +20,7 @@ class ProjectFlowTray(QObject):
     def __init__(self, *, icon: QIcon, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._tray = QSystemTrayIcon(icon, self)
+        self._office_actions: list[QAction] = []
         self._menu = self._build_menu()
         self._tray.setToolTip("ProjectFlow Automator")
         self._tray.activated.connect(self._on_activated)
@@ -44,6 +45,11 @@ class ProjectFlowTray(QObject):
         if self.is_available and self._tray.supportsMessages():
             self._alert_shown = True
             self._tray.showMessage(title, message, self._tray.icon(), ALERT_MESSAGE_MS)
+
+    def set_office_actions_visible(self, visible: bool) -> None:  # noqa: FBT001
+        """Hide what belongs to the office work (the repertoire) on a workshop poste."""
+        for action in self._office_actions:
+            action.setVisible(visible)
 
     def _on_message_clicked(self) -> None:
         if self._alert_shown:
@@ -71,6 +77,7 @@ class ProjectFlowTray(QObject):
         menu.addAction(show_action)
         menu.addSeparator()
         menu.addAction(open_repertoire_action)
+        self._office_actions.append(open_repertoire_action)
         menu.addAction(open_planning_action)
         menu.addAction(update_action)
         menu.addAction(reset_action)

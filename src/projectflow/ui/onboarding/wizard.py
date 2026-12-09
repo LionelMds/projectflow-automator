@@ -49,6 +49,7 @@ class OnboardingWizard(QDialog):
         self.verify_page = VerifyPage(self.paths_page)
         self._pages: list[QWidget] = [self.welcome_page, self.paths_page, self.verify_page]
         self._build_ui()
+        self.welcome_page.atelier_button.clicked.connect(self.accept_as_atelier)
         self._go_to(0)
 
     def page(self, index: int) -> QWidget | None:
@@ -59,6 +60,11 @@ class OnboardingWizard(QDialog):
 
     def accept(self) -> None:
         self.paths_page.apply_to_config()
+        super().accept()
+
+    def accept_as_atelier(self) -> None:
+        """Finish at once as a workshop poste: it needs none of the three paths."""
+        self.config.user.role = "atelier"
         super().accept()
 
     def _build_ui(self) -> None:
@@ -216,6 +222,20 @@ class WelcomePage(QWidget):
             ),
         )
         layout.addStretch(1)
+        atelier = QHBoxLayout()
+        atelier.setSpacing(14)
+        self.atelier_button = button("Configurer un poste atelier", "ghost")
+        atelier.addWidget(self.atelier_button)
+        atelier.addWidget(
+            label(
+                "Pour le poste de l'atelier : le planning en consultation et les fiches "
+                "d'heures, sans dossiers ni répertoire. Aucun chemin à indiquer.",
+                "muted",
+                wrap=True,
+            ),
+            1,
+        )
+        layout.addLayout(atelier)
 
 
 class PathsPage(QWidget):

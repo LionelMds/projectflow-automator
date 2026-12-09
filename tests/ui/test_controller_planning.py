@@ -56,6 +56,7 @@ class FakePlanning:
         self.card_error: Exception | None = None
         self.team_opened = 0
         self.woken = 0
+        self.consultation = False
         self.events: list[str] = []
         self.store: PlanningStore | None = None
 
@@ -104,6 +105,9 @@ class FakePlanning:
 
     def wake(self) -> None:
         self.woken += 1
+
+    def set_consultation(self, consultation: bool) -> None:  # noqa: FBT001
+        self.consultation = consultation
 
     @property
     def poste_config(self) -> PlanningPosteConfig:
@@ -963,3 +967,86 @@ def test_reset_of_a_onedrive_poste_leaves_the_shared_planning(data_root: Path) -
     _erased, kept = planning_reset_notice(PlanningPosteConfig(backend="onedrive"))
 
     assert "Le planning partage sur OneDrive n'est pas touche." in kept
+
+
+# ------------------------------------------------------------ poste atelier ----
+
+
+def test_atelier_poste_puts_the_planning_in_consultation(setup: Setup) -> None:
+    assert not setup.planning.consultation
+    told: list[bool] = []
+
+    setup.config.user.role = "atelier"
+    setup.controller.set_role_observer(told.append)
+    setup.controller._apply_role()  # noqa: SLF001 - what « Paramètres » does on OK
+
+    assert setup.planning.consultation
+    assert told == [True, True]
+
+
+async def _settle_heures(controller: ProjectFlowController) -> None:
+    """Let the timesheets, started when their tab shows, finish what they began."""
+    tasks = list(controller._heures_tasks)  # noqa: SLF001
+    if tasks:
+        await asyncio.wait(tasks, timeout=5)
+
+
+@pytest.mark.asyncio
+async def test_atelier_poste_refuses_the_office_actions(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[Path] = []
+    monkeypatch.setattr("projectflow.ui.controller.open_path", opened.append)
+    project_dir = setup.config.paths.racine_projets / "2026" / NUMBER  # type: ignore[operator]
+    project_dir.mkdir(parents=True)
+    setup.config.user.role = "atelier"
+    window, hooks = setup.window, setup.planning.hooks
+    window.apply_config_labels()
+    window.tabs.setCurrentWidget(window.planning_tab)
+
+    hooks.open_project_dir(NUMBER)
+    hooks.show_in_repertoire(NUMBER)
+    hooks.prepare_sortie(NUMBER)
+    setup.controller.load_in_creation(NUMBER)
+    setup.controller.open_project_fiche(NUMBER)
+    setup.controller.open_repertoire()
+    setup.controller.open_dossier_link(f"projectflow://dossier/{NUMBER}")
+
+    assert opened == []
+    assert setup.errors == []
+    assert window.tabs.currentWidget() is window.planning_tab
+    # Becoming a workshop poste never reads the repertoire on the way.
+    assert setup.controller._services.repertoire_service.reads == []  # type: ignore[attr-defined]  # noqa: SLF001
+    assert not setup.controller._background_tasks  # noqa: SLF001
+    await _settle_heures(setup.controller)
+
+
+@pytest.mark.asyncio
+async def test_settings_switch_the_poste_to_atelier_and_back(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window = setup.window
+    wanted = ["atelier"]
+
+    def accept(dialog: SettingsDialog) -> Any:
+        dialog.role_combo.setCurrentIndex(dialog.role_combo.findData(wanted[0]))
+        return dialog.DialogCode.Accepted
+
+    monkeypatch.setattr(SettingsDialog, "exec", accept)
+    monkeypatch.setattr(setup.controller, "request_connection_check", lambda: None)
+
+    setup.controller.open_settings()
+
+    assert setup.config.is_atelier
+    assert setup.planning.consultation
+    assert window.tabs.currentWidget() is window.heures_tab
+    assert not window.tabs.isTabVisible(window.tabs.indexOf(window.creation_tab))
+
+    wanted[0] = "bureau"
+    setup.controller.open_settings()
+
+    assert not setup.config.is_atelier
+    assert not setup.planning.consultation
+    assert window.tabs.isTabVisible(window.tabs.indexOf(window.creation_tab))
+    await _drain(setup.controller)
+    await _settle_heures(setup.controller)

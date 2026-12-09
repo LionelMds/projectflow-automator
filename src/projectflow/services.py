@@ -307,7 +307,8 @@ def uses_microsoft(config: AppConfig) -> bool:
     """Tell whether the repertoire or Planner needs the Microsoft connection."""
     heures = config.paths.fiche_heures
     return (
-        config.planner.enabled
+        config.is_atelier
+        or config.planner.enabled
         or repertoire_uses_cloud(config.paths.repertoire_chantier)
         or (heures.has_target and repertoire_uses_cloud(heures))
     )

@@ -636,6 +636,31 @@ dans ProjectFlow n'est jamais remplacée, et l'ancien classeur n'est que lu.
 - La fiche peut être l'Excel habituel en blocs « Semaine N » : ProjectFlow écrit dedans,
   cellule par cellule, sans toucher aux totaux ni aux formules.
 
+### Poste atelier
+
+Un poste peut être réglé en `Atelier` : `Paramètres` > `Utilisateur` > `Type de poste`, ou
+`Configurer un poste atelier` dès la première ouverture de ProjectFlow (aucun chemin de
+dossier n'est alors demandé). Il ne montre que deux onglets :
+
+- `Planning`, en consultation : on le lit, on change de semaine, on l'imprime, mais rien ne
+  s'y modifie. Ouvrir un dossier, une fiche ou le répertoire depuis une tâche y est refusé.
+- `Heures`, pour saisir ses heures comme sur les autres postes. `+ Personne` et l'import
+  d'une fiche restent au bureau.
+
+`Création projet`, `Sortie dossier` et `Répertoire chantier` n'y sont pas proposés. Le
+répertoire n'y sert qu'à retrouver un chantier par son nom dans la case `N° projet` : indiquez
+son lien dans `Paramètres` > `Chemins`, ou laissez-le vide (le n° se tape alors tel quel).
+
+Pour voir ce poste sans rien régler, lancez ProjectFlow avec l'argument `--atelier` : il est
+alors en atelier jusqu'à sa fermeture, et le type de poste enregistré ne change pas.
+
+Mise en service : connectez le poste à Microsoft avec le bouton en haut à droite, puis, dans
+`Heures`, `Coller un lien OneDrive…` vers la fiche d'heures.
+
+À savoir : le poste atelier utilise le même compte Microsoft que les autres. Les onglets
+retirés ne sont plus accessibles dans ProjectFlow, mais ce compte garde ses droits sur
+OneDrive : ce réglage simplifie le poste, il ne remplace pas les droits de partage.
+
 ### Nuits
 
 `Ajouter une nuit` (ou un double clic sur l'horaire d'une nuit) demande le soir, le début, la

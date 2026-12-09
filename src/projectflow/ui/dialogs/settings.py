@@ -210,6 +210,7 @@ class SettingsDialog(QDialog):
 
     def apply_to_config(self, config: AppConfig) -> None:
         config.user.initials = self.user_initials_edit.text()
+        config.user.role = self.role_combo.currentData()
         config.paths.racine_projets = _optional_path(self.racine_edit.text())
         config.paths.dossier_reference = _optional_path(self.reference_edit.text())
         repertoire_path = native_path_text(self.repertoire_path_edit.text())
@@ -386,6 +387,22 @@ class SettingsDialog(QDialog):
             label(
                 "Inscrites en C9 de chaque fiche. Le responsable saisi dans « Géré par » "
                 "reste en C6.",
+                "muted",
+                wrap=True,
+            ),
+        )
+        self.role_combo = QComboBox()
+        self.role_combo.setMaximumWidth(420)
+        self.role_combo.addItem("Bureau : toutes les fonctions", "bureau")
+        self.role_combo.addItem("Atelier : planning en consultation et heures", "atelier")
+        self.role_combo.setCurrentIndex(max(self.role_combo.findData(config.user.role), 0))
+        user_layout.addRow("Type de poste", self.role_combo)
+        user_layout.addRow(
+            "",
+            label(
+                "Un poste atelier ne montre que « Planning », sans pouvoir le modifier, et "
+                "« Heures ». La création de projets, la sortie de dossier et le répertoire "
+                "n'y sont pas proposés.",
                 "muted",
                 wrap=True,
             ),

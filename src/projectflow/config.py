@@ -4,10 +4,21 @@ import json
 from pathlib import Path
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    ValidationError,
+    field_validator,
+)
 
 from projectflow.exceptions import ConfigError
 from projectflow.platform.paths import config_file, expand_user_path
+
+PosteRole = Literal["bureau", "atelier"]
+"""``bureau``: the whole application. ``atelier``: the workshop poste, which reads the
+planning and fills the timesheets, nothing else."""
 
 
 class UserConfig(BaseModel):
@@ -20,6 +31,7 @@ class UserConfig(BaseModel):
     initials: str = ""
     heures_person: str = ""
     """Timesheet shown last on this poste (« Heures » tab), opened again next time."""
+    role: PosteRole = "bureau"
 
     @field_validator("initials")
     @classmethod
@@ -204,9 +216,22 @@ class AppConfig(BaseModel):
     cad: CadConfig = Field(default_factory=CadConfig)
     printing: PrintingConfig = Field(default_factory=PrintingConfig)
     appearance: AppearanceConfig = Field(default_factory=AppearanceConfig)
+    _atelier_session: bool = PrivateAttr(default=False)
+
+    @property
+    def is_atelier(self) -> bool:
+        """Workshop poste: planning in consultation and timesheets only."""
+        return self._atelier_session or self.user.role == "atelier"
+
+    def try_atelier(self) -> None:
+        """Be a workshop poste until the application closes; nothing of it is saved."""
+        self._atelier_session = True
 
     @property
     def is_onboarded(self) -> bool:
+        if self.is_atelier:
+            # No project folder there: the « Heures » tab asks for its workbook itself.
+            return True
         return bool(
             self.paths.racine_projets
             and self.paths.dossier_reference
@@ -229,10 +254,12 @@ class AppConfig(BaseModel):
     def save(self, path: Path | None = None) -> None:
         resolved_path = path or config_file()
         resolved_path.parent.mkdir(parents=True, exist_ok=True)
-        resolved_path.write_text(
-            self.model_dump_json(indent=2),
-            encoding="utf-8",
-        )
+        data = self.model_dump(mode="json")
+        if data["user"]["role"] == "bureau":
+            # Written for a workshop poste only: a ProjectFlow from before the roles refuses
+            # a file with a field it does not know, and would no longer start.
+            del data["user"]["role"]
+        resolved_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 def migrate_config(data: dict[str, Any]) -> dict[str, Any]:

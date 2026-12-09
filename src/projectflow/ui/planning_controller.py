@@ -203,6 +203,7 @@ HTTP_FORBIDDEN: Final = 403
 
 NOT_LOADED_MESSAGE: Final = "Le planning n'est pas encore chargé."
 READ_ONLY_MESSAGE: Final = "Planning en lecture seule : la modification n'est pas enregistrée."
+CONSULTATION_MESSAGE: Final = "Poste atelier : le planning se consulte, il ne se modifie pas ici."
 SAVE_MESSAGE: Final = "Le planning s'enregistre tout seul."
 RECURRING_MESSAGE: Final = "Jour récurrent : il se modifie dans Équipe, page Personnes."
 NO_PERSON_ABSENCE: Final = "Absence sans personne : indiquez les initiales (ex. /vac KDU 26-30.10)."
@@ -542,7 +543,8 @@ class PlanningController:
         self._select_after: list[BarKey] = []
         self._card_after = ""
         self._editor_rows: tuple[str, ...] = ()
-        self._read_only_shown: tuple[bool, str] = (False, "")
+        self._read_only_shown: tuple[bool, str, bool] = (False, "", False)
+        self._consultation = False
 
         self._rebuild_timer = QTimer(tab)
         self._rebuild_timer.setSingleShot(True)
@@ -646,9 +648,29 @@ class PlanningController:
 
     @property
     def read_only(self) -> bool:
-        """Edits are refused: no store yet, a store that failed, or a read-only sync."""
+        """Edits are refused: a poste that only consults, no store yet, a failed store."""
         session = self._session
-        return session is None or not session.store_ok or self.sync_status.read_only
+        return (
+            self._consultation
+            or session is None
+            or not session.store_ok
+            or self.sync_status.read_only
+        )
+
+    @property
+    def consultation(self) -> bool:
+        return self._consultation
+
+    def set_consultation(self, consultation: bool) -> None:  # noqa: FBT001
+        """Make this poste read the planning without ever changing it (workshop poste)."""
+        if consultation == self._consultation:
+            return
+        self._consultation = consultation
+        config = self._config
+        self._tab.set_identity(
+            identified=config.is_identified or consultation, label_text=config.author().label
+        )
+        self._apply_status()
 
     def is_closed(self) -> bool:
         """Whether ``aclose`` was called (a method: read again after every ``await``)."""
@@ -1261,7 +1283,10 @@ class PlanningController:
                 self._outlook = None
                 self._outlook_timer.start()
             tab.backlog.set_my_initials(config.user_initials)
-            tab.set_identity(identified=config.is_identified, label_text=config.author().label)
+            tab.set_identity(
+                identified=config.is_identified or self._consultation,
+                label_text=config.author().label,
+            )
         finally:
             self._applying = False
 
@@ -1373,11 +1398,13 @@ class PlanningController:
         tab = self._tab
         tab.set_sync_status(status, local=False)
         session = self._session
-        read_only = session is not None and self.read_only
+        read_only = self._consultation or (session is not None and self.read_only)
         message = self._read_only_message() if read_only else ""
-        if (read_only, message) != self._read_only_shown:
-            self._read_only_shown = (read_only, message)
-            tab.set_read_only(read_only, message)
+        # A poste that only consults shows no error banner: nothing is wrong there.
+        shown = (read_only, message, not self._consultation)
+        if shown != self._read_only_shown:
+            self._read_only_shown = shown
+            tab.set_read_only(read_only, message, banner=not self._consultation)
         if session is not None:
             tab.grid.set_pending(self._pending_ids(session))
             tab.set_undo_labels(session.service.undo_label, session.service.redo_label)
@@ -1389,6 +1416,8 @@ class PlanningController:
         return self._read_only_message() if self.read_only else ""
 
     def _read_only_message(self) -> str:
+        if self._consultation:
+            return CONSULTATION_MESSAGE
         if self._session is None:
             return NOT_LOADED_MESSAGE
         status = self.sync_status

@@ -36,6 +36,7 @@ from projectflow.exceptions import GraphError, ProjectCreationError
 from projectflow.ui import planning_controller as planning_module
 from projectflow.ui.planning.planning_tab import PlanningTab
 from projectflow.ui.planning_controller import (
+    CONSULTATION_MESSAGE,
     PlanningController,
     PlanningHooks,
     capitalized,
@@ -1865,4 +1866,37 @@ async def test_quick_entry_creates_night_work_and_the_detail_puts_it_back(
     back = snapshot_of(controller).tasks[new.id]
     assert not back.off_hours
     assert back.start == at(NEXT_MONDAY + timedelta(days=1), 6, 30)
+    await close(controller)
+
+
+# ------------------------------------------------------------ poste atelier ----
+
+
+@pytest.mark.asyncio
+async def test_consultation_shows_the_planning_and_refuses_every_edit(
+    qtbot: Any, tmp_path: Path, data_dirs: Any
+) -> None:
+    store = tmp_path / "store"
+    await seed_store(store)
+    controller, tab, _hooks = make_controller(qtbot, make_config(store, initials=""))
+    controller.set_consultation(True)
+    await started(controller)
+    before = set(snapshot_of(controller).tasks)
+
+    # The planning is there to read, without the banners of a poste to set up or in error.
+    assert bar_keys(tab)
+    assert controller.read_only
+    assert tab.read_only
+    assert tab.read_only_banner.isHidden()
+    assert tab.identity_banner.isHidden()
+
+    tab.quick.set_text("118 montage garde-corps KDU lun")
+    tab.quick.submit()
+
+    assert set(snapshot_of(controller).tasks) == before
+    assert CONSULTATION_MESSAGE in toast_texts(tab)
+
+    controller.set_consultation(False)
+    assert not controller.read_only
+    assert not tab.read_only
     await close(controller)

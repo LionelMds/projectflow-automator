@@ -47,8 +47,16 @@ from projectflow.updates import (
     verify_staged_installer,
 )
 
+ATELIER_ARGUMENT = "--atelier"
+"""Start as a workshop poste for this session only, to try it: nothing is saved."""
 _OWN_ARGUMENTS = frozenset(
-    {"--demo", AFTER_UPDATE_ARGUMENT, BACKGROUND_ARGUMENT, UPDATE_FAILED_ARGUMENT},
+    {
+        "--demo",
+        ATELIER_ARGUMENT,
+        AFTER_UPDATE_ARGUMENT,
+        BACKGROUND_ARGUMENT,
+        UPDATE_FAILED_ARGUMENT,
+    },
 )
 # The balloon of a tray icon shown a moment ago is dropped by Windows: wait a little.
 _UPDATE_NOTICE_DELAY_MS = 1500
@@ -108,6 +116,7 @@ def run(argv: Sequence[str]) -> int:
         save_config = config.save
         save_planning_config = _save_planning_config
         planning_config = PlanningPosteConfig.load()
+    _try_atelier(config, argv)
     apply_theme(app, config.appearance)
 
     if not config.is_onboarded:
@@ -146,6 +155,8 @@ def run(argv: Sequence[str]) -> int:
     logger.info("app.started", version=__version__)
     # After the first paint: the planning reads its cache and its store in the background.
     QTimer.singleShot(0, controller.start_planning)
+    # A workshop poste opens on its timesheets: no tab change ever starts them.
+    QTimer.singleShot(0, controller.start_shown_tab)
     if not demo_mode:
         # Know at once whether Microsoft works, without opening any browser.
         QTimer.singleShot(0, controller.request_connection_check)
@@ -282,6 +293,7 @@ def _configure_tray(
     controller.set_notifier(tray.show_message)
     controller.set_alert_notifier(tray.show_alert)
     tray.alert_clicked.connect(controller.show_planning_alerts)
+    controller.set_role_observer(lambda atelier: tray.set_office_actions_visible(not atelier))
     window.hidden_to_background.connect(
         lambda: tray.show_message(
             "ProjectFlow reste actif",
@@ -321,6 +333,14 @@ def _smoke_exit_delay_ms(logger: structlog.stdlib.BoundLogger) -> int | None:
     except ValueError:
         logger.warning("app.smoke_exit.invalid_delay", value=raw_delay)
         return None
+
+
+def _try_atelier(config: AppConfig, argv: Sequence[str]) -> None:
+    """Show the workshop poste for this session when asked to; the saved role stays."""
+    if ATELIER_ARGUMENT not in argv:
+        return
+    config.try_atelier()
+    get_logger("projectflow.app").info("app.atelier.trial")
 
 
 def _demo_mode_enabled(argv: Sequence[str]) -> bool:

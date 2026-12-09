@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Poste atelier : nouveau « Type de poste » (Parametres > Utilisateur, ou « Configurer un
+  poste atelier » au premier demarrage). Un poste atelier ne montre que « Planning », en
+  consultation, et « Heures ». La creation de projets, la sortie de dossier et le repertoire
+  n'y sont pas proposes, aucun chemin de dossier n'est demande, et ouvrir un dossier, une
+  fiche ou le repertoire depuis le planning y est refuse. Le repertoire ne sert qu'a la
+  recherche de chantier dans les heures ; « + Personne » et l'import restent au bureau.
+- Poste atelier : l'argument de lancement « --atelier » montre ce poste jusqu'a la fermeture,
+  sans rien enregistrer, pour l'essayer depuis un poste de bureau.
+- Configuration : le type de poste n'est ecrit que pour un poste atelier. Celle d'un poste de
+  bureau reste lisible par une version plus ancienne de ProjectFlow.
+
 ## 0.1.86
 
 - Remplace la 0.1.85, etiquetee mais jamais publiee : ses tests restaient bloques sur le

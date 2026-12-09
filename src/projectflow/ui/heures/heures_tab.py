@@ -76,6 +76,8 @@ class HeuresTab(QWidget):
         self.people_group.idClicked.connect(self._on_person_clicked)
         self.people_row = QHBoxLayout()
         self.people_row.setSpacing(6)
+        self._excel_mode = False
+        self._office_poste = True
         self.add_person_button = button("+ Personne", "ghost")
         self.add_person_button.clicked.connect(self.add_person_requested.emit)
         self.night_button = button("Ajouter une nuit", None, icon="moon")
@@ -242,8 +244,18 @@ class HeuresTab(QWidget):
 
     def set_excel_mode(self, *, excel: bool) -> None:
         """Switch to the Excel timesheet: people and imports are then handled in Excel."""
-        self.add_person_button.setVisible(not excel)
-        self.import_button.setVisible(not excel)
+        self._excel_mode = excel
+        self._show_admin_actions()
+
+    def set_office_poste(self, *, office: bool) -> None:
+        """Keep adding people and importing sheets for the office: the workshop fills hours."""
+        self._office_poste = office
+        self._show_admin_actions()
+
+    def _show_admin_actions(self) -> None:
+        visible = self._office_poste and not self._excel_mode
+        self.add_person_button.setVisible(visible)
+        self.import_button.setVisible(visible)
 
     def set_status(self, text: str, *, error: bool = False) -> None:
         """Say where the saving stands, beside the name; an error shows as a banner."""
