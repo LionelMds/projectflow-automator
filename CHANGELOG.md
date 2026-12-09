@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.88
+
 - Heures : nouveau bouton « Heures par projet… » (postes de bureau). Il donne les heures de
   chacun sur un n° de projet, ou sur plusieurs regroupes, avec ou sans les sous-projets
   (5293 compte alors 5293-2) et sur une periode au choix. Le resultat se deplie de la
