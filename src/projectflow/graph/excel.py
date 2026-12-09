@@ -17,6 +17,7 @@ from projectflow.graph.onedrive import OneDriveItemResolver
 from projectflow.logging import get_logger
 
 HTTP_NOT_FOUND = 404
+POINTS_PER_CHARACTER = 5.5
 LOGGER = get_logger(__name__)
 
 
@@ -59,6 +60,9 @@ class WorkbookTable:
 
 
 class GraphExcelWorkbookGateway:
+    text_prefix = "'"
+    """Written before free text so Excel keeps it as text (``5050-2`` is no date)."""
+
     def __init__(
         self,
         *,
@@ -167,6 +171,51 @@ class GraphExcelWorkbookGateway:
         if not isinstance(values, list) or any(not isinstance(row, list) for row in values):
             raise GraphError("Microsoft Graph n'a pas retourne les lignes du repertoire Excel.")
         return [_row_values(row) for row in values]
+
+    async def range_values(self, worksheet_name: str, address: str) -> list[list[Any]]:
+        """Values of ``address`` (``A1:E3000``), rows from its first row even when empty."""
+        payload = await self._graph.get(
+            f"{self._worksheet_path(worksheet_name)}"
+            f"/range(address='{_odata_string(address)}')?$select=values",
+            headers=self._session_headers(),
+        )
+        values = payload.get("values")
+        if not isinstance(values, list) or any(not isinstance(row, list) for row in values):
+            raise GraphError("Microsoft Graph n'a pas retourne les cellules du classeur Excel.")
+        return [_row_values(row) for row in values]
+
+    async def worksheet_names(self) -> list[str]:
+        """Names of the workbook's worksheets, in tab order."""
+        payload = await self._graph.get(
+            f"{self._workbook_path()}/worksheets?$select=name,position",
+            headers=self._session_headers(),
+        )
+        sheets = payload.get("value")
+        if not isinstance(sheets, list):
+            raise GraphError("Microsoft Graph n'a pas retourne les onglets du classeur Excel.")
+        ordered = sorted(
+            (sheet for sheet in sheets if isinstance(sheet, dict)),
+            key=lambda sheet: int(sheet.get("position") or 0),
+        )
+        return [str(sheet.get("name") or "") for sheet in ordered]
+
+    async def set_column_widths(self, worksheet_name: str, widths: list[float]) -> None:
+        """Set the widths of the first columns, in characters (about 5.5 points each)."""
+        for index, width in enumerate(widths, start=1):
+            column = _excel_column_name(index)
+            await self._graph.patch(
+                f"{self._worksheet_path(worksheet_name)}/range(address='{column}:{column}')/format",
+                json={"columnWidth": round(width * POINTS_PER_CHARACTER, 1)},
+                headers=self._session_headers(),
+            )
+
+    async def add_worksheet(self, worksheet_name: str) -> None:
+        """Add an empty worksheet at the end of the workbook."""
+        await self._graph.post(
+            f"{self._workbook_path()}/worksheets/add",
+            json={"name": worksheet_name},
+            headers=self._session_headers(),
+        )
 
     async def update_range_values(
         self,

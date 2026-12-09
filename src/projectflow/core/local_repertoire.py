@@ -195,6 +195,40 @@ class LocalWorkbookGateway:
     async def worksheet_exists(self, worksheet_name: str) -> bool:
         return worksheet_name in self._require_workbook().sheetnames
 
+    async def range_values(self, worksheet_name: str, address: str) -> list[list[Any]]:
+        """Values of ``address`` (``A1:E3000``), cut after the worksheet's last row."""
+        worksheet = self._worksheet(worksheet_name)
+        min_col, min_row, max_col, max_row = _range_boundaries(address)
+        return [
+            list(row)
+            for row in worksheet.iter_rows(
+                min_row=min_row,
+                max_row=min(max_row, max(worksheet.max_row, min_row)),
+                min_col=min_col,
+                max_col=max_col,
+                values_only=True,
+            )
+        ]
+
+    async def worksheet_names(self) -> list[str]:
+        """Names of the workbook's worksheets, in tab order."""
+        return list(self._require_workbook().sheetnames)
+
+    async def set_column_widths(self, worksheet_name: str, widths: list[float]) -> None:
+        """Set the widths of the first columns, in characters."""
+        worksheet = self._worksheet(worksheet_name)
+        self._mark_dirty()
+        for index, width in enumerate(widths, start=1):
+            worksheet.column_dimensions[get_column_letter(index)].width = width
+
+    async def add_worksheet(self, worksheet_name: str) -> None:
+        """Add an empty worksheet at the end of the workbook."""
+        workbook = self._require_workbook()
+        if worksheet_name in workbook.sheetnames:
+            raise ProjectCreationError(f"L'onglet existe deja: {worksheet_name}")
+        self._mark_dirty()
+        workbook.create_sheet(worksheet_name)
+
     async def used_range_values(self, worksheet_name: str) -> list[list[Any]]:
         worksheet = self._worksheet(worksheet_name)
         return [

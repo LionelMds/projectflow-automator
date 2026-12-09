@@ -8,6 +8,7 @@ the month of the period.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date, timedelta
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
@@ -39,6 +40,7 @@ WEEK_COLUMN = 26
 ARROW_WIDTH = 26
 ARROW_SIZE = 4.0
 DAY_DISC = 22.0
+MARK_SIZE = 4.0
 WHEEL_NOTCH = 120
 ACCESSIBLE_NAME = "Calendrier du planning"
 TITLE_TOOLTIP = "Revenir au mois affiché par le planning"
@@ -80,7 +82,9 @@ class MiniCalendar(QWidget):
     day_chosen = Signal(object)
     month_changed = Signal(object)
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, parent: QWidget | None = None, *, accessible_name: str = ACCESSIBLE_NAME
+    ) -> None:
         super().__init__(parent)
         self._today = date.today()
         self._month = month_start(self._today)
@@ -93,7 +97,9 @@ class MiniCalendar(QWidget):
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setAccessibleName(ACCESSIBLE_NAME)
+        self._marked: frozenset[date] = frozenset()
+        self._night_marked: frozenset[date] = frozenset()
+        self.setAccessibleName(accessible_name)
         self.setAccessibleDescription(
             "Flèches : choisir un jour ; Entrée : l'afficher ; Page préc. / suiv. : autre mois."
         )
@@ -134,6 +140,16 @@ class MiniCalendar(QWidget):
         if not (visible and inside):
             self.set_month(first)
         self.update()
+
+    def set_marked_days(self, days: Iterable[date], nights: Iterable[date] = ()) -> None:
+        """Draw a small mark under ``days`` (a darker one under ``nights``)."""
+        marked, night_marked = frozenset(days), frozenset(nights)
+        if (marked, night_marked) != (self._marked, self._night_marked):
+            self._marked, self._night_marked = marked, night_marked
+            self.update()
+
+    def marked_days(self) -> frozenset[date]:
+        return self._marked | self._night_marked
 
     def set_month(self, day: date) -> None:
         month = month_start(day)
@@ -373,3 +389,13 @@ class MiniCalendar(QWidget):
         painter.setFont(body_font(12, weight))
         painter.setPen(color)
         painter.drawText(cell, int(Qt.AlignmentFlag.AlignCenter), str(day.day))
+        if day in self._marked or day in self._night_marked:
+            night = day in self._night_marked
+            mark = QRectF(0, 0, MARK_SIZE + (1 if night else 0), MARK_SIZE + (1 if night else 0))
+            mark.moveCenter(QPointF(cell.center().x(), disc.bottom() - 1))
+            painter.setPen(Qt.PenStyle.NoPen)
+            if today:
+                painter.setBrush(theme.color("bg"))
+            else:
+                painter.setBrush(theme.color("night" if night else "accent"))
+            painter.drawRect(mark)

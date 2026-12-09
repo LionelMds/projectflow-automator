@@ -604,6 +604,56 @@ consultation seule » ou l'autorisation Microsoft manquante. Les modifications r
 poste clignotent brièvement et l'auteur se lit au survol. `Ctrl+P` imprime ou exporte la vue en
 A3 paysage pour l'atelier.
 
+## Heures
+
+L'onglet `Heures` tient la fiche d'heures de chacun : une ligne par jour et par n° de projet,
+comme l'ancienne fiche Excel. Il n'a aucun lien avec le planning.
+
+### Premier réglage
+
+Dans `Paramètres` > `Chemins` > `Fiche d'heures`, choisissez le classeur des fiches, ou
+`Créer un classeur vide…`. Dans un dossier OneDrive, le classeur est modifié directement en
+ligne ; ailleurs, comme un fichier local. Chaque personne a son onglet.
+`+ Personne` crée une fiche (prénom, nom complet, report d'heures sup., jours de vacances).
+`Importer une fiche Excel…` reprend l'ancienne `Fiche Heures 2026.xlsx` : un aperçu donne
+pour chacun le nombre de lignes, les heures et les points à vérifier. Une fiche déjà remplie
+dans ProjectFlow n'est jamais remplacée, et l'ancien classeur n'est que lu.
+
+### Saisir
+
+- La semaine en cours est ouverte ; les flèches, `Aujourd'hui` ou le mini-calendrier changent
+  de semaine. Un clic sur le bandeau d'une semaine l'ouvre ou la replie.
+- Sous chaque jour, une ligne vide est toujours prête. Cliquez dans `N° projet` : vos derniers
+  chantiers sont proposés ; sinon tapez le numéro (il reste tel que tapé, avec ou sans `-2`)
+  ou quelques lettres du chantier. `Entrée` passe aux heures, puis à la ligne suivante.
+- Les heures se tapent `8`, `8,5`, `8h30` ou `8:30`.
+- `Congé`, `Férié`, `Maladie`, `Absent` (à droite) remplissent la journée sélectionnée et
+  passent au jour suivant.
+- La croix au bout d'une ligne l'efface ; `Annuler` (Ctrl+Z) reprend la dernière saisie.
+  `+ Samedi` ajoute le samedi à la semaine.
+- Tout s'enregistre seul (« Enregistré » à côté du nom). Si la fiche a été modifiée entre-temps
+  ailleurs, elle est rechargée et un message le dit : rien n'est écrasé.
+- La fiche peut être l'Excel habituel en blocs « Semaine N » : ProjectFlow écrit dedans,
+  cellule par cellule, sans toucher aux totaux ni aux formules.
+
+### Nuits
+
+`Ajouter une nuit` (ou un double clic sur l'horaire d'une nuit) demande le soir, le début, la
+fin et la pause non payée. Les règles sont celles du planning : du lundi au jeudi soir, début
+entre 18:00 et 06:00, fin à 06:30 au plus tard. Les heures et la part avant 20:00 (soir) sont
+calculées. Les repos de 8 h avant et après la nuit s'affichent ; ils ne sont pas payés et ne
+comptent pas dans le total. Le jour d'une nuit à 19:30, le travail de jour s'arrête à 11:30 ;
+au-delà, la journée apparaît dans les points à vérifier.
+
+### Solde et points à vérifier
+
+Chaque semaine affiche son total, l'écart sur 40 h et le solde d'heures sup. depuis le report
+de l'an passé ; une semaine sans aucune ligne ne compte pas. Le panneau de droite liste les
+points à vérifier : n° manquant ou absent de la liste des projets, journée de plus de 14 h,
+repos d'une nuit entamé, corrections faites à l'import. Un clic amène à la ligne. En bas, le
+mini-calendrier du planning montre la semaine éditée et marque les jours saisis (les nuits en
+foncé) ; un clic sur un jour y amène le registre.
+
 ## Charger une fiche existante
 
 Le bouton `Charger` retrouve la fiche a la racine du dossier projet, mais aussi dans un

@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+- Heures : nouvel onglet « Heures », la fiche d'heures de chacun, sans lien avec le planning.
+  Une ligne par jour et par n° de projet, comme l'ancienne fiche Excel. Les jours sont deja
+  poses : on choisit le jour, on ne tape jamais de date. Ctrl+Entree ajoute une ligne au meme
+  jour, Suppr efface la ligne. Les semaines se replient et affichent leur total, l'ecart sur
+  40 h et le solde d'heures sup. ; le panneau de droite donne le solde, les vacances, les
+  points a verifier et le mini-calendrier du planning (semaine editee teintee, jours saisis
+  marques).
+- Heures : pense pour saisir vite. Une ligne vide est toujours prete sous chaque jour, Entree
+  passe du n° aux heures puis a la ligne suivante, une croix efface la ligne et « Annuler »
+  (Ctrl+Z) reprend la derniere saisie. Un clic dans la case N° propose les derniers chantiers
+  de la personne. Les heures se tapent 8,5, 8h30 ou 8:30. Boutons « Conge », « Ferie »,
+  « Maladie », « Absent » pour une journee entiere ; fleches de semaine, « Aujourd'hui » et
+  « + Samedi ». La fiche de la derniere personne choisie se rouvre d'office. ProjectFlow peut
+  ecrire directement dans la fiche Excel en blocs « Semaine N » (cellule par cellule, totaux et
+  formules intacts) ; le n° de projet reste tel que tape, avec ou sans « -2 ».
+- Heures : la case N° prend un n° (garde tel que tape), un code (co conge 8 h, fe ferie 8 h,
+  ma maladie 8 h, ca carence 0 h, hs compensation 0 h, ab absent, at atelier) ou des lettres
+  qui cherchent un projet par designation ou client. La liste est large et classee : les
+  derniers chantiers de la personne d'abord, puis les n° ou les mots qui commencent par ce qui
+  est tape ; Entree prend la premiere ligne d'une recherche par lettres. La designation du
+  projet est reprise d'office en gris ; ce qui est tape par-dessus reste du texte libre.
+- Heures : la fiche d'une personne s'ouvre toujours sur la semaine en cours, aujourd'hui
+  selectionne, les autres semaines repliees.
+- Heures : « Ajouter une nuit » saisit le soir, le debut, la fin et la pause d'une nuit (regles
+  du planning : lundi a jeudi soir, fin a 06:30 au plus tard). Les heures, la part soir/nuit et
+  les repos de 8 h avant et apres sont calcules ; le repos n'est pas paye. Un travail de jour
+  qui empiete sur le repos est signale (matin jusqu'a 11:30 pour une nuit a 19:30).
+- Heures : les fiches sont ecrites dans un classeur Excel (Parametres > Chemins > « Fiche
+  d'heures », dans OneDrive ou en local), un onglet par personne, lisible dans Excel. Une
+  fiche modifiee entre-temps sur un autre poste n'est jamais ecrasee : elle est rechargee.
+- Heures : « Importer une fiche Excel... » reprend l'ancienne « Fiche Heures » (un onglet par
+  personne, blocs « Semaine N »). Dates de la mauvaise annee ou tapees en texte, heures en
+  texte, plusieurs n° dans une cellule et nuits « (jour)/(nuit) » sont corriges et listes dans
+  les points a verifier ; l'ancien classeur n'est que lu.
+
 ## 0.1.84
 
 - Fermeture : les fenetres sont detruites avant la sortie de l'application. Sans cela,

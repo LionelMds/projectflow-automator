@@ -19,6 +19,7 @@ from projectflow.auth.msal_client import (
 )
 from projectflow.config import AppConfig, RepertoireChantierConfig
 from projectflow.core.fiche_service import FicheService
+from projectflow.core.heures.workbook import TimesheetWorkbook
 from projectflow.core.local_repertoire import LocalWorkbookGateway
 from projectflow.core.models import ProjectInput
 from projectflow.core.planning.graph_backend import GraphPlanningBackend
@@ -52,6 +53,9 @@ GraphFactory = Callable[[AccessTokenProvider], GraphClient]
 
 PLANNING_REQUEST_TIMEOUT_SECONDS: Final = 30.0
 PLANNING_SETTINGS_PLACE: Final = "Paramètres \u203a Planning"
+HEURES_NOT_CONFIGURED: Final = (
+    f"Aucune fiche d'heures choisie. Indiquez le classeur dans Paramètres {chr(0x203A)} Chemins."
+)
 HTTP_UNAUTHORIZED: Final = 401
 HTTP_FORBIDDEN: Final = 403
 HTTP_NOT_FOUND: Final = 404
@@ -110,6 +114,7 @@ class ServiceContainer:
     application_settings: ApplicationSettings | None = None
     fiche_service: FicheService | None = None
     repertoire_service: RepertoireService | None = None
+    heures_service: TimesheetWorkbook | None = None
     planner_service: ConfiguredPlannerGateway | None = None
     # False for headless requests: an expired session is reported, never prompted.
     interactive_sign_in: bool = True
@@ -156,6 +161,42 @@ class ServiceContainer:
         self.repertoire_service = RepertoireService(LocalWorkbookGateway(workbook_path))
         get_logger(__name__).info("repertoire.backend", backend="local", path=display_path)
         return self.repertoire_service
+
+    def heures_workbook(self) -> TimesheetWorkbook:
+        """Return the timesheet workbook: on OneDrive through Microsoft Graph, or local."""
+        if self.heures_service is not None:
+            return self.heures_service
+        location = self.config.paths.fiche_heures
+        display_path = location.display_path.strip()
+        if not location.has_target:
+            raise ConfigError(HEURES_NOT_CONFIGURED)
+        if repertoire_uses_cloud(location):
+            settings = self.application_settings or ApplicationSettings.load()
+            if not settings.microsoft_client_id.strip():
+                raise ConfigError(
+                    "La fiche d'heures est dans OneDrive, mais cette version de ProjectFlow "
+                    "n'embarque pas le connecteur Microsoft.",
+                )
+            token_provider = MsalAccessTokenProvider(
+                client_id=settings.microsoft_client_id,
+                allow_interactive=self.interactive_sign_in,
+            )
+            graph = GraphClient(token_provider=token_provider, request_timeout=60.0)
+            self._graph_clients.append(graph)
+            self.heures_service = TimesheetWorkbook(
+                GraphExcelWorkbookGateway(graph=graph, config=location),
+            )
+            get_logger(__name__).info("heures.backend", backend="cloud")
+            return self.heures_service
+        workbook_path = Path(display_path).expanduser()
+        if not workbook_path.exists():
+            raise ConfigError(f"Fiche d'heures introuvable : {display_path}")
+        self.heures_service = TimesheetWorkbook(LocalWorkbookGateway(workbook_path))
+        get_logger(__name__).info("heures.backend", backend="local", path=display_path)
+        return self.heures_service
+
+    def reset_heures(self) -> None:
+        self.heures_service = None
 
     def project(self) -> ProjectService:
         return ProjectService(
@@ -264,7 +305,12 @@ def repertoire_uses_cloud(repertoire: RepertoireChantierConfig) -> bool:
 
 def uses_microsoft(config: AppConfig) -> bool:
     """Tell whether the repertoire or Planner needs the Microsoft connection."""
-    return config.planner.enabled or repertoire_uses_cloud(config.paths.repertoire_chantier)
+    heures = config.paths.fiche_heures
+    return (
+        config.planner.enabled
+        or repertoire_uses_cloud(config.paths.repertoire_chantier)
+        or (heures.has_target and repertoire_uses_cloud(heures))
+    )
 
 
 async def create_planning_store(

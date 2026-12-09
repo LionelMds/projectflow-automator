@@ -48,6 +48,7 @@ from projectflow.config import (
     CadPropertyNames,
     RepertoireChantierConfig,
 )
+from projectflow.core.heures.workbook import create_blank_workbook
 from projectflow.core.planning.local_store import has_documents
 from projectflow.core.planning.poste_config import (
     DEFAULT_OUTLOOK_CALENDAR,
@@ -224,6 +225,16 @@ class SettingsDialog(QDialog):
             drive_id=previous_repertoire.drive_id if keep_target else "",
             item_id=previous_repertoire.item_id if keep_target else "",
             cloud_only=self.repertoire_cloud_checkbox.isChecked(),
+        )
+
+        heures_path = native_path_text(self.heures_path_edit.text())
+        previous_heures = config.paths.fiche_heures
+        keep_heures = heures_path == previous_heures.display_path
+        config.paths.fiche_heures = RepertoireChantierConfig(
+            display_path=heures_path,
+            open_path=previous_heures.open_path if keep_heures else "",
+            drive_id=previous_heures.drive_id if keep_heures else "",
+            item_id=previous_heures.item_id if keep_heures else "",
         )
 
         config.outlook.enabled = self.outlook_enabled_checkbox.isChecked()
@@ -1093,7 +1104,38 @@ class SettingsDialog(QDialog):
         cloud.box.addWidget(cloud_tag)
         cloud.box.addWidget(self.repertoire_reconnect_button)
         layout.addWidget(cloud)
+        self.heures_path_edit = QLineEdit(native_path_text(config.paths.fiche_heures.display_path))
+        self.heures_path_edit.setPlaceholderText("Chemin Excel ou lien OneDrive / SharePoint")
+        self.heures_create_button = button("Créer un classeur vide…")
+        self.heures_create_button.clicked.connect(self._create_heures_workbook)
+        heures_row = QWidget()
+        heures_layout = QHBoxLayout(heures_row)
+        heures_layout.setContentsMargins(0, 0, 0, 0)
+        heures_layout.setSpacing(8)
+        heures_layout.addWidget(_browse_row(self.heures_path_edit, directory=False), 1)
+        heures_layout.addWidget(self.heures_create_button)
+        layout.addWidget(
+            field(
+                "Fiche d'heures",
+                heures_row,
+                help_text="La fiche d'heures Excel (blocs « Semaine N ») ou un classeur "
+                "ProjectFlow. Dans OneDrive, collez le lien de partage du classeur.",
+            ),
+        )
         return group
+
+    def _create_heures_workbook(self) -> None:
+        path, _filter = QFileDialog.getSaveFileName(
+            self, "Créer le classeur des fiches d'heures", "Fiches d'heures.xlsx", "Excel (*.xlsx)"
+        )
+        if not path:
+            return
+        try:
+            create_blank_workbook(Path(path))
+        except (OSError, ProjectFlowError) as error:
+            QMessageBox.warning(self, "Fiche d'heures", str(error))
+            return
+        self.heures_path_edit.setText(native_path_text(path))
 
     def _cad_group(self, config: AppConfig) -> QGroupBox:
         group = QGroupBox("Modèles CAO")

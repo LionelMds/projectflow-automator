@@ -46,10 +46,10 @@ def _nav_texts(window: MainWindow) -> list[str]:
     return [button.text() for button in buttons if button.property("variant") == "nav"]
 
 
-def test_planning_is_the_fourth_and_last_tab(qtbot: Any) -> None:
+def test_planning_is_the_fourth_tab_before_the_timesheets(qtbot: Any) -> None:
     window = _window(qtbot)
 
-    assert window.tabs.count() == 4
+    assert window.tabs.count() == 5
     assert window.tabs.indexOf(window.creation_tab) == 0
     assert window.tabs.indexOf(window.sortie_tab) == 1
     assert window.tabs.indexOf(window.repertoire_tab) == 2
@@ -61,7 +61,9 @@ def test_planning_is_the_fourth_and_last_tab(qtbot: Any) -> None:
         "Sortie dossier",
         "Répertoire chantier",
         "Planning",
+        "Heures",
     ]
+    assert window.heures_index == 4
 
 
 def test_nav_button_opens_the_planning_tab(qtbot: Any) -> None:

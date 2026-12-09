@@ -251,7 +251,7 @@ def test_planning_stays_off_without_a_store_factory(qtbot: Any) -> None:
     controller.start_planning()
 
     assert controller.planning is None
-    assert window.tabs.count() == 4
+    assert window.tabs.count() == 5  # The timesheets do not depend on the planning.
 
 
 @pytest.mark.asyncio

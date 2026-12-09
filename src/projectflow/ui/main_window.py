@@ -24,6 +24,7 @@ from projectflow import __version__
 from projectflow.config import AppConfig
 from projectflow.platform.paths import native_path_text
 from projectflow.ui.creation_tab import CreationTab
+from projectflow.ui.heures.heures_tab import HeuresTab
 from projectflow.ui.planning.planning_tab import PlanningTab
 from projectflow.ui.repertoire_tab import RepertoireDossierTab
 from projectflow.ui.sortie_tab import SortieDossierTab
@@ -34,6 +35,7 @@ _OUTLOOK_BASE_FOLDERS = {"root": "Racine du compte", "inbox": "Boîte de récept
 MicrosoftState = Literal["hidden", "checking", "connected", "warning", "disconnected"]
 MICROSOFT_SIGN_IN_LABEL = "Se connecter à Microsoft"
 PLANNING_TAB_TEXT: Final = "Planning"
+HEURES_TAB_TEXT: Final = "Heures"
 # Below this window width the header shortens its texts to stay on one line down to the
 # minimum width (1000 px): nav « Répertoire », no account.
 NAV_COMPACT_WIDTH: Final = 1100
@@ -99,6 +101,8 @@ class MainWindow(QMainWindow):
         tabs.addTab(self.repertoire_tab, "Répertoire chantier")
         # Last: the indexes of the other tabs do not move.
         tabs.addTab(self.planning_tab, PLANNING_TAB_TEXT)
+        self.heures_tab = HeuresTab()
+        tabs.addTab(self.heures_tab, HEURES_TAB_TEXT)
 
         central_layout = QVBoxLayout(central)
         central_layout.setContentsMargins(0, 0, 0, 0)
@@ -234,6 +238,10 @@ class MainWindow(QMainWindow):
     def planning_index(self) -> int:
         return self.tabs.indexOf(self.planning_tab)
 
+    @property
+    def heures_index(self) -> int:
+        return self.tabs.indexOf(self.heures_tab)
+
     def set_nav_badge(self, index: int, count: int) -> None:
         """Show ``count`` beside the navigation button ``index``; nothing at 0."""
         badge = self._nav_badges.get(index)
@@ -277,8 +285,8 @@ class MainWindow(QMainWindow):
         return tuple(self._creation_actions)
 
     def _update_shortcuts(self, index: int) -> None:
-        # Ctrl+S in the planning must never launch « Réécrire la fiche ».
-        enabled = self.tabs.widget(index) is not self.planning_tab
+        # Ctrl+S in the planning or the timesheets must never launch « Réécrire la fiche ».
+        enabled = self.tabs.widget(index) not in {self.planning_tab, self.heures_tab}
         for action in self._creation_actions:
             action.setEnabled(enabled)
 

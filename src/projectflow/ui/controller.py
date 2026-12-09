@@ -10,7 +10,8 @@ from functools import wraps
 from pathlib import Path
 from typing import Any, Concatenate, ParamSpec, Protocol, TypeVar
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QDialog, QMessageBox, QWidget
 
 from projectflow import __version__
@@ -22,6 +23,7 @@ from projectflow.core.background_io import run_file_io
 from projectflow.core.client_directory import ClientDirectory
 from projectflow.core.duplication import PROJECT_WRITABLE_WIDTH
 from projectflow.core.fiche_service import FicheData, FicheService, standard_fiche_path
+from projectflow.core.heures.workbook import TimesheetWorkbook
 from projectflow.core.models import PlannerTaskInput, ProjectCreationResult, ProjectInput
 from projectflow.core.numero import (
     ProjectNumber,
@@ -43,7 +45,7 @@ from projectflow.core.project_service import ProjectService
 from projectflow.core.repertoire_service import RepertoireRow, RepertoireService, RepertoireSnapshot
 from projectflow.core.sortie_service import SortieDossierService
 from projectflow.dossier_links import open_dossier_link
-from projectflow.exceptions import PrintError, ProjectFlowError
+from projectflow.exceptions import ConfigError, PrintError, ProjectFlowError
 from projectflow.graph.client import GraphClient
 from projectflow.graph.planner import GraphPlannerClient
 from projectflow.graph.workbook_opening import excel_document_uri
@@ -51,9 +53,15 @@ from projectflow.logging import get_logger, redact_sensitive_links
 from projectflow.outlook.selection import read_outlook_selection
 from projectflow.platform.autostart import autostart_enabled, autostart_supported, set_autostart
 from projectflow.platform.filemanager import open_excel_uri, open_file_default_app, open_path
+from projectflow.platform.paths import native_path_text
 from projectflow.platform.printing import print_workbook_a4
 from projectflow.platform.sync_paths import is_excel_recovery_copy
-from projectflow.services import ServiceContainer, resolve_repertoire_open_url, uses_microsoft
+from projectflow.services import (
+    HEURES_NOT_CONFIGURED,
+    ServiceContainer,
+    resolve_repertoire_open_url,
+    uses_microsoft,
+)
 from projectflow.ui.creation_tab import CreationFormData
 from projectflow.ui.dialogs.fiche_selection import FicheSelectionDialog
 from projectflow.ui.dialogs.planning_team import PlannerMember
@@ -63,6 +71,7 @@ from projectflow.ui.dialogs.print_fiche import (
     installed_printers,
 )
 from projectflow.ui.dialogs.settings import SettingsDialog
+from projectflow.ui.heures.controller import HeuresController, HeuresHooks
 from projectflow.ui.main_window import MainWindow, MicrosoftState
 from projectflow.ui.modal import ask_outside_task, show_outside_task
 from projectflow.ui.planning_controller import (
@@ -152,6 +161,10 @@ class ClientSuggestionsTarget(Protocol):
 
     def set_client_directory(self, directory: ClientDirectory) -> None:
         """Apply company and contact suggestions."""
+
+
+HEURES_CLOSE_TIMEOUT = 20.0
+"""Seconds the last timesheet edits may take to reach the workbook at closing."""
 
 
 class ServiceProvider(Protocol):
@@ -253,6 +266,81 @@ class ProjectFlowController:
                 poste_config=planning_config,
                 store_factory=self._open_planning_store,
                 hooks=self._planning_hooks(),
+            )
+        self._heures_tasks: set[asyncio.Task[None]] = set()
+        self._heures = HeuresController(
+            self._window.heures_tab,
+            hooks=HeuresHooks(
+                open_workbook=self._open_heures_workbook,
+                read_repertoire=self._read_snapshot,
+                schedule=self._schedule_heures,
+                open_workbook_file=self._open_heures_file,
+                set_workbook_path=self._set_heures_workbook,
+                last_person=lambda: self._config.user.heures_person,
+                remember_person=self._remember_heures_person,
+            ),
+        )
+        self._window.tabs.currentChanged.connect(self._on_tab_shown)
+
+    @property
+    def heures(self) -> HeuresController:
+        return self._heures
+
+    def _on_tab_shown(self, index: int) -> None:
+        if self._window.tabs.widget(index) is self._window.heures_tab:
+            self._heures.start()
+
+    def _open_heures_workbook(self) -> TimesheetWorkbook:
+        open_workbook = getattr(self._services, "heures_workbook", None)
+        if open_workbook is None:
+            raise ConfigError(HEURES_NOT_CONFIGURED)
+        workbook = open_workbook()
+        if not isinstance(workbook, TimesheetWorkbook):
+            raise ConfigError(HEURES_NOT_CONFIGURED)
+        return workbook
+
+    def _remember_heures_person(self, name: str) -> None:
+        if name != self._config.user.heures_person:
+            self._config.user.heures_person = name
+            self._save_config_if_available()
+
+    def _set_heures_workbook(self, location: str) -> None:
+        """Make a path or a link the timesheet workbook, as the settings field would."""
+        self._config.paths.fiche_heures = RepertoireChantierConfig(
+            display_path=location if "://" in location else native_path_text(location)
+        )
+        self._save_config_if_available()
+        reset_heures = getattr(self._services, "reset_heures", None)
+        if reset_heures is not None:
+            reset_heures()
+
+    def _open_heures_file(self) -> None:
+        location = self._config.paths.fiche_heures
+        target = location.open_path.strip() or location.display_path.strip()
+        if not target:
+            self._window.heures_tab.set_status(HEURES_NOT_CONFIGURED, error=True)
+            return
+        url = QUrl(target) if "://" in target else QUrl.fromLocalFile(target)
+        if not QDesktopServices.openUrl(url):
+            self._window.heures_tab.set_status(f"Impossible d'ouvrir {target}", error=True)
+
+    def _schedule_heures(self, coroutine: Coroutine[Any, Any, None]) -> None:
+        if self._closing:
+            coroutine.close()
+            return
+        task = asyncio.create_task(coroutine)
+        self._heures_tasks.add(task)
+        task.add_done_callback(self._heures_task_finished)
+
+    def _heures_task_finished(self, task: asyncio.Task[None]) -> None:
+        self._heures_tasks.discard(task)
+        if task.cancelled():
+            return
+        error = task.exception()
+        if error is not None:
+            get_logger(__name__).warning("heures.task_failed", error=str(error))
+            self._window.heures_tab.set_status(
+                redact_sensitive_links(f"Fiches d'heures : {error}"), error=True
             )
 
     @property
@@ -1727,6 +1815,7 @@ class ProjectFlowController:
             return
         self._apply_planning_settings(dialog)
         previous_repertoire = self._config.paths.repertoire_chantier.model_copy(deep=True)
+        previous_heures = self._config.paths.fiche_heures.model_copy(deep=True)
         previous_planner = self._config.planner.model_copy(deep=True)
         dialog.apply_to_config(self._config)
         app = QApplication.instance()
@@ -1744,6 +1833,14 @@ class ProjectFlowController:
         )
         if repertoire_changed:
             self._reset_repertoire_connection()
+        current_heures = self._config.paths.fiche_heures
+        if previous_heures.model_dump(exclude={"open_path"}) != current_heures.model_dump(
+            exclude={"open_path"}
+        ):
+            reset_heures = getattr(self._services, "reset_heures", None)
+            if reset_heures is not None:
+                reset_heures()
+            self._heures.forget_workbook()
         if planner_changed:
             self._reset_planner_connection()
         self._window.apply_config_labels()
@@ -2429,7 +2526,14 @@ class ProjectFlowController:
             self._error(f"L'operation n'a pas pu etre terminee : {error}")
 
     async def aclose(self) -> None:
+        # The timesheets send their last edits before anything is cancelled.
+        try:
+            await asyncio.wait_for(self._heures.aclose(), HEURES_CLOSE_TIMEOUT)
+        except TimeoutError:
+            get_logger(__name__).warning("heures.close_timeout")
         self._closing = True
+        for task in list(self._heures_tasks):
+            task.cancel()
         tasks = {
             *self._background_tasks,
             *self._mutation_tasks,

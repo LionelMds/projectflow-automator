@@ -18,6 +18,8 @@ class UserConfig(BaseModel):
     display_name: str = ""
     email: str = ""
     initials: str = ""
+    heures_person: str = ""
+    """Timesheet shown last on this poste (« Heures » tab), opened again next time."""
 
     @field_validator("initials")
     @classmethod
@@ -51,6 +53,10 @@ class PathsConfig(BaseModel):
     repertoire_chantier: RepertoireChantierConfig = Field(
         default_factory=RepertoireChantierConfig,
     )
+    fiche_heures: RepertoireChantierConfig = Field(
+        default_factory=RepertoireChantierConfig,
+    )
+    """Timesheet workbook (« fiche d'heures »), located like the repertoire."""
 
     @field_validator("racine_projets", "dossier_reference", mode="before")
     @classmethod

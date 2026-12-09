@@ -468,3 +468,35 @@ async def test_graph_excel_resolves_sharing_url_without_converting_it_to_local_p
     assert requests[0].url.path == f"/v1.0/shares/{sharing_token}/driveItem"
     assert config.drive_id == "drive"
     assert config.item_id == "item"
+
+
+@pytest.mark.asyncio
+async def test_graph_excel_gateway_lists_and_adds_worksheets() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path.endswith("/createSession"):
+            return httpx.Response(200, json={"id": "session-id"})
+        if request.url.path.endswith("/worksheets") and request.method == "GET":
+            sheets = [{"name": "Romain", "position": 1}, {"name": "Lisez-moi", "position": 0}]
+            return httpx.Response(200, json={"value": sheets})
+        if request.url.path.endswith("/worksheets/add"):
+            return httpx.Response(201, json={"name": "Léo"})
+        if request.url.path.endswith("/closeSession"):
+            return httpx.Response(204)
+        return httpx.Response(404, json={"error": {"message": "missing"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        gateway = GraphExcelWorkbookGateway(
+            graph=GraphClient(token_provider=FakeTokenProvider(), http_client=http_client),
+            config=RepertoireChantierConfig(drive_id="drive", item_id="item"),
+        )
+        async with gateway.session():
+            assert await gateway.worksheet_names() == ["Lisez-moi", "Romain"]
+            await gateway.add_worksheet("Léo")
+
+    added = next(r for r in requests if r.url.path.endswith("/worksheets/add"))
+    assert json.loads(added.content) == {"name": "Léo"}
+    assert added.headers["workbook-session-id"] == "session-id"
+    assert gateway.text_prefix == "'"
