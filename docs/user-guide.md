@@ -679,6 +679,49 @@ repos d'une nuit entamé, corrections faites à l'import. Un clic amène à la l
 mini-calendrier du planning montre la semaine éditée et marque les jours saisis (les nuits en
 foncé) ; un clic sur un jour y amène le registre.
 
+### Heures par projet
+
+`Heures par projet…`, en haut de l'onglet, donne les heures de chacun sur un n° de projet, ou
+sur plusieurs regroupés. Le bouton est réservé aux postes de bureau. La fenêtre a deux vues,
+`Par n° de projet` et `Vue globale` ; `Limiter à une période`, en haut à droite, vaut pour
+les deux (sans cette case, toute la fiche est comptée).
+
+**Par n° de projet**
+
+- Tapez un n° (`5293`) ou le nom du chantier, puis `Entrée`. Recommencez pour en ajouter :
+  plusieurs n° dans la case, séparés par un espace ou une virgule, s'ajoutent d'un coup. Un
+  clic sur un n° le retire.
+- `Avec les sous-projets`, coché au départ : `5293` compte aussi `5293-2`, `5293-3`…
+  Décochez pour n'avoir que le n° exact.
+- `Enregistrer le groupe…` garde les n° affichés sous un nom (« Chantier école ») : il se
+  retrouve ensuite dans la liste `Groupe`. Les groupes sont enregistrés sur ce poste.
+
+Le résultat se déplie de la personne au n°, puis aux lignes saisies (jour, désignation,
+heures), avec le total général en bas. Une ligne dont la case contient plusieurs n°
+(`5301 / 5293`) ne peut pas être répartie : elle est listée sous `À répartir`, sans être
+comptée.
+
+**Vue globale**
+
+Toutes les heures saisies, un n° par ligne et une personne par colonne, les projets les plus
+récents en haut. Deux cases filtrent la liste, chacune dans sa colonne : `Désignation`
+(`T2`, `portail`…) et `Client`. Majuscules et accents ne comptent pas ; avec plusieurs mots,
+tous doivent s'y trouver. Le total suit ce qui est affiché.
+
+`Détailler ces n°` reprend les n° affichés dans `Par n° de projet` : on y voit les lignes de
+chacun, et la sélection peut s'enregistrer comme groupe. Après les projets viennent
+`ATELIER`, les lignes sans n° et les cases à plusieurs n° : le total sans filtre est ainsi
+celui de toutes les heures travaillées (les absences n'en font pas partie).
+
+La localisation d'un chantier n'est pas dans le répertoire (elle n'est écrite que dans la
+fiche de chaque projet) : on la cherche par la désignation, où elle figure le plus souvent.
+
+**Sortir le résultat**
+
+`Copier` (à coller dans Excel ou un message), `Excel…` (un nouveau classeur), `CSV…` (pour un
+import), `PDF…` et `Imprimer…` sortent la vue affichée, filtres compris. Rien n'est écrit
+dans la fiche d'heures.
+
 ## Charger une fiche existante
 
 Le bouton `Charger` retrouve la fiche a la racine du dossier projet, mais aussi dans un

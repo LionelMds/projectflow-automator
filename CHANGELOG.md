@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Heures : nouveau bouton « Heures par projet… » (postes de bureau). Il donne les heures de
+  chacun sur un n° de projet, ou sur plusieurs regroupes, avec ou sans les sous-projets
+  (5293 compte alors 5293-2) et sur une periode au choix. Le resultat se deplie de la
+  personne au n° puis aux lignes saisies. Une selection s'enregistre comme groupe nomme, sur
+  le poste. Sorties : copier, Excel, CSV, PDF et impression ; la fiche d'heures n'est pas
+  modifiee. Les lignes dont la case porte plusieurs n° sont listees a part, sans etre comptees.
+- Heures par projet : « Vue globale », tous les n° en lignes et tout le monde en colonnes,
+  avec un filtre par mots de la designation et un autre par client. « Detailler ces n° »
+  reprend les n° affiches dans la premiere vue, ou ils s'enregistrent comme groupe. Les
+  sorties (copier, Excel, CSV, PDF, impression) suivent la vue affichee, filtres compris.
+
 ## 0.1.87
 
 - Poste atelier : nouveau « Type de poste » (Parametres > Utilisateur, ou « Configurer un

@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 from projectflow.core.background_io import run_file_io
 from projectflow.core.heures.legacy_import import ImportedSheet, import_workbook
 from projectflow.core.heures.models import PersonSheet, format_hours
+from projectflow.core.heures.project_groups import ProjectGroups
 from projectflow.core.heures.projects import ProjectChoice, ProjectDirectory
 from projectflow.core.heures.workbook import (
     TimesheetConflictError,
@@ -44,6 +45,7 @@ from projectflow.core.repertoire_service import RepertoireSnapshot
 from projectflow.exceptions import ConfigError, ProjectFlowError
 from projectflow.logging import get_logger
 from projectflow.ui.heures.heures_tab import HeuresTab
+from projectflow.ui.heures.project_report_dialog import ProjectReportDialog
 from projectflow.ui.modal import ask_outside_task
 from projectflow.ui.planning_controller import number_key, project_from_row
 
@@ -147,11 +149,14 @@ class HeuresController(QObject):
         *,
         hooks: HeuresHooks,
         today: Callable[[], date] = date.today,
+        groups_path: Path | None = None,
     ) -> None:
         super().__init__(tab)
         self._tab = tab
         self._hooks = hooks
         self._today = today
+        self._groups_path = groups_path
+        self.report_dialog: ProjectReportDialog | None = None
         self._workbook: TimesheetWorkbook | None = None
         self._pending: dict[str, PersonSheet] = {}
         self._saving = asyncio.Lock()
@@ -163,6 +168,7 @@ class HeuresController(QObject):
         tab.sheet_changed.connect(self._on_sheet_changed)
         tab.add_person_requested.connect(self._add_person)
         tab.import_requested.connect(self._import)
+        tab.project_report_requested.connect(self.show_project_report)
         tab.reload_requested.connect(self.reload)
         tab.open_workbook_requested.connect(hooks.open_workbook_file)
         tab.create_workbook_requested.connect(self.create_workbook)
@@ -289,6 +295,24 @@ class HeuresController(QObject):
             await self._flush()
         except ProjectFlowError as error:  # pragma: no cover - logged at exit
             LOGGER.warning("heures.final_save_failed", error=str(error))
+
+    # -- hours per project ----------------------------------------------------
+
+    def show_project_report(self) -> None:
+        """Open « Heures par projet » on the timesheets as the tab shows them now."""
+        if self.report_dialog is not None:
+            self.report_dialog.close()
+            self.report_dialog.deleteLater()
+        path = self._groups_path
+        self.report_dialog = ProjectReportDialog(
+            self._tab.sheets(),
+            self._tab.projects(),
+            groups=ProjectGroups.load(path),
+            save_groups=lambda groups: groups.save(path),
+            today=self._today(),
+            parent=self._tab,
+        )
+        self.report_dialog.open()
 
     # -- people and import ----------------------------------------------------
 

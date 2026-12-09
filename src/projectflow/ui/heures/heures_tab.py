@@ -56,6 +56,8 @@ class HeuresTab(QWidget):
     """Worksheet name of the person now shown (remembered for next time)."""
     add_person_requested = Signal()
     import_requested = Signal()
+    project_report_requested = Signal()
+    """« Heures par projet » asked for: everyone's hours on some project numbers."""
     reload_requested = Signal()
     open_workbook_requested = Signal()
     create_workbook_requested = Signal()
@@ -84,6 +86,11 @@ class HeuresTab(QWidget):
         self.night_button.clicked.connect(self._new_night)
         self.import_button = button("Importer une fiche Excel…")
         self.import_button.clicked.connect(self.import_requested.emit)
+        self.report_button = button("Heures par projet…")
+        self.report_button.setToolTip(
+            "Les heures de chacun sur un n° de projet, ou sur plusieurs regroupés"
+        )
+        self.report_button.clicked.connect(self.project_report_requested.emit)
         self.reload_button = button("", "icon", icon="refresh")
         self.reload_button.setToolTip("Relire la fiche d'heures")
         self.reload_button.setAccessibleName("Relire la fiche d'heures")
@@ -98,6 +105,7 @@ class HeuresTab(QWidget):
         top.addWidget(self.add_person_button)
         top.addStretch(1)
         top.addWidget(self.night_button)
+        top.addWidget(self.report_button)
         top.addWidget(self.import_button)
         top.addWidget(self.open_button)
         top.addWidget(self.reload_button)
@@ -191,6 +199,13 @@ class HeuresTab(QWidget):
     def current_sheet(self) -> PersonSheet | None:
         return self._sheets.get(self._current)
 
+    def sheets(self) -> tuple[PersonSheet, ...]:
+        """Everyone's timesheet as shown now, edits not yet saved included."""
+        return tuple(self._sheets.values())
+
+    def projects(self) -> ProjectDirectory:
+        return self._projects
+
     def set_projects(self, projects: ProjectDirectory) -> None:
         self._projects = projects
         self.ledger.set_projects(projects)
@@ -256,6 +271,8 @@ class HeuresTab(QWidget):
         visible = self._office_poste and not self._excel_mode
         self.add_person_button.setVisible(visible)
         self.import_button.setVisible(visible)
+        # Hours per project are the office's business (invoicing), Excel sheet or not.
+        self.report_button.setVisible(self._office_poste)
 
     def set_status(self, text: str, *, error: bool = False) -> None:
         """Say where the saving stands, beside the name; an error shows as a banner."""
@@ -284,6 +301,7 @@ class HeuresTab(QWidget):
         self.ledger.setEnabled(not empty)
         self.week_bar.setEnabled(not empty)
         self.night_button.setEnabled(not empty)
+        self.report_button.setEnabled(not empty)
         self.side.setEnabled(not empty)
         self._show_current()
 
