@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.87
+
 - Poste atelier : nouveau « Type de poste » (Parametres > Utilisateur, ou « Configurer un
   poste atelier » au premier demarrage). Un poste atelier ne montre que « Planning », en
   consultation, et « Heures ». La creation de projets, la sortie de dossier et le repertoire
