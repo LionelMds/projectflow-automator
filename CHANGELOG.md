@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.89
+
 - Heures, fiche sur OneDrive : ce qu'on effacait n'etait pas efface dans la fiche Excel. Un
   n° de projet ou une designation retires d'une ligne, une ligne supprimee, une nuit raccourcie
   restaient dans le classeur et revenaient au rechargement (Excel en ligne ignore une case
