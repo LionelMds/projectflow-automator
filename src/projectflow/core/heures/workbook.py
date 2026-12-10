@@ -453,10 +453,13 @@ def _online_value(value: object, prefix: str) -> object:
 
     Excel online keeps a date sent as text as text: a date goes as its serial number,
     shown as a date by the cell's date format. Text goes after the ``'`` prefix so that
-    ``5050-2`` is no date.
+    ``5050-2`` is no date. A cell to empty goes as an empty text: Microsoft Graph takes
+    ``null`` as « leave this cell alone », so a number taken off a line would stay.
     """
     if not prefix:
         return value
+    if value is None:
+        return ""
     if isinstance(value, date):
         return excel_serial(value if not isinstance(value, datetime) else value.date())
     if isinstance(value, str) and value:
