@@ -12,8 +12,19 @@ from projectflow.core.heures.codes import EntryCode
 from projectflow.core.heures.models import NightSpan, PersonSheet, TimeEntry
 from projectflow.core.heures.project_groups import ProjectGroup, ProjectGroups
 from projectflow.core.heures.project_report import (
+    NO_NUMBER_LABEL,
+    OVERVIEW_CLIENT,
+    OVERVIEW_DESIGNATION,
+    OVERVIEW_NUMBER,
+    OVERVIEW_PERSON,
+    OVERVIEW_TOTAL,
+    REPORT_DESIGNATION,
+    REPORT_HOURS,
+    REPORT_NAME,
     SEVERAL_NUMBERS,
+    OverviewColumn,
     OverviewFilter,
+    ProjectReport,
     ProjectSelection,
     build_overview,
     build_report,
@@ -22,6 +33,7 @@ from projectflow.core.heures.project_report import (
 )
 from projectflow.core.heures.project_report_export import (
     filter_text,
+    left_out_text,
     overview_csv,
     overview_html,
     overview_period_text,
@@ -314,7 +326,8 @@ def test_overview_crosses_every_number_with_everyone() -> None:
     assert by_number["5293-2"].client == "Commune"
     # A number the list does not know is described by what was typed on its line.
     assert by_number["6001"].designation == "Dépannage T2"
-    assert by_number["(sans n°)"].designation == "RDV Ortiz"
+    # One line among many has no say on what the whole row is.
+    assert by_number["(sans n°)"].designation == NO_NUMBER_LABEL
     assert by_number["5301 / 5293"].designation == SEVERAL_NUMBERS
     assert not by_number["ATELIER"].is_project
     # Every hour worked is there once; the leave is not work.
@@ -378,3 +391,177 @@ def test_overview_table_and_its_ways_out(tmp_path: Path) -> None:
     page = overview_html(overview, wanted=wanted, printed="Édité", decimal=",")
     assert "Filtre : désignation « garde »" in page
     assert "23,5" in page
+
+
+# -- sorting by a column --------------------------------------------------------
+
+BLANKS_AS_BUILT = ["6001", "4947", "(sans n°)", "5301 / 5293", "ATELIER"]
+
+
+def _numbers(overview: object) -> list[str]:
+    return [row.number for row in overview.rows]  # type: ignore[attr-defined]
+
+
+def test_overview_columns_are_the_three_texts_everyone_and_the_total() -> None:
+    overview = build_overview(overview_sheets(), PROJECTS)
+
+    assert [(column.kind, column.sheet) for column in overview.columns] == [
+        (OVERVIEW_NUMBER, ""),
+        (OVERVIEW_DESIGNATION, ""),
+        (OVERVIEW_CLIENT, ""),
+        (OVERVIEW_PERSON, "Karim"),
+        (OVERVIEW_PERSON, "Romain"),
+        (OVERVIEW_PERSON, "Loic"),
+        (OVERVIEW_PERSON, "Sam"),
+        (OVERVIEW_TOTAL, ""),
+    ]
+    assert [column.is_hours for column in overview.columns] == [False] * 3 + [True] * 5
+
+
+def test_overview_sorts_by_total_both_ways_and_counts_the_same() -> None:
+    overview = build_overview(overview_sheets(), PROJECTS)
+    total = OverviewColumn(OVERVIEW_TOTAL)
+
+    largest = overview.ordered(total, descending=True)
+    assert _numbers(largest) == [
+        "5293",
+        "4947",
+        "5301 / 5293",
+        "5301",
+        "5293-2",
+        "ATELIER",
+        "6001",
+        "(sans n°)",
+    ]
+    assert _numbers(overview.ordered(total)) == _numbers(largest)[::-1]
+    assert largest.total == overview.total
+    assert largest.people == overview.people
+    # No column asked: the order it was built in.
+    assert overview.ordered(None) is overview
+
+
+def test_overview_sorts_someone_s_hours_with_the_empty_cells_last_either_way() -> None:
+    overview = build_overview(overview_sheets(), PROJECTS)
+    karim = OverviewColumn(OVERVIEW_PERSON, "Karim")
+
+    assert _numbers(overview.ordered(karim, descending=True)) == [
+        "5293",
+        "5301",
+        "5293-2",
+        *BLANKS_AS_BUILT,
+    ]
+    assert _numbers(overview.ordered(karim)) == ["5293-2", "5301", "5293", *BLANKS_AS_BUILT]
+    # Someone the rows do not hold (filtered out): nothing to sort by, nothing moves.
+    nobody = OverviewColumn(OVERVIEW_PERSON, "Personne")
+    assert _numbers(overview.ordered(nobody, descending=True)) == _numbers(overview)
+
+
+def test_overview_sorts_numbers_as_numbers_and_texts_without_their_accents() -> None:
+    overview = build_overview(overview_sheets(), PROJECTS)
+    apart = ["(sans n°)", "5301 / 5293", "ATELIER"]
+
+    number = OverviewColumn(OVERVIEW_NUMBER)
+    assert _numbers(overview.ordered(number)) == ["4947", "5293", "5293-2", "5301", "6001", *apart]
+    assert _numbers(overview.ordered(number, descending=True)) == [
+        "6001",
+        "5301",
+        "5293-2",
+        "5293",
+        "4947",
+        *apart,
+    ]
+    assert _numbers(overview.ordered(OverviewColumn(OVERVIEW_CLIENT))) == [
+        "5293",
+        "5293-2",
+        "5301",
+        *BLANKS_AS_BUILT,
+    ]
+    assert _numbers(overview.ordered(OverviewColumn(OVERVIEW_DESIGNATION))) == [
+        "ATELIER",
+        "6001",
+        "5293",
+        "5293-2",
+        "(sans n°)",
+        "5301 / 5293",
+        "5301",
+        "4947",
+    ]
+
+
+def _shape(report: ProjectReport) -> list[tuple[str, list[tuple[str, list[float]]]]]:
+    return [
+        (
+            person.sheet,
+            [(number.number, [line.hours for line in number.lines]) for number in person.numbers],
+        )
+        for person in report.people
+    ]
+
+
+def test_report_sorts_every_level_by_the_column_asked() -> None:
+    report = build_report(sheets(), ProjectSelection(("5293", "5301")), PROJECTS)
+
+    assert _shape(report) == [
+        ("Karim", [("5293", [8, 4.5]), ("5293-2", [3.5]), ("5301", [6])]),
+        ("Romain", [("5293", [7.5])]),
+    ]
+    assert report.ordered(None) is report
+    assert _shape(report.ordered(REPORT_HOURS, descending=True)) == [
+        ("Karim", [("5293", [8, 4.5]), ("5301", [6]), ("5293-2", [3.5])]),
+        ("Romain", [("5293", [7.5])]),
+    ]
+    assert _shape(report.ordered(REPORT_HOURS)) == [
+        ("Romain", [("5293", [7.5])]),
+        ("Karim", [("5293-2", [3.5]), ("5301", [6]), ("5293", [4.5, 8])]),
+    ]
+    # First column: people by name, numbers as numbers, lines by day.
+    assert _shape(report.ordered(REPORT_NAME, descending=True)) == [
+        ("Romain", [("5293", [7.5])]),
+        ("Karim", [("5301", [6]), ("5293-2", [3.5]), ("5293", [4.5, 8])]),
+    ]
+    # A person has no designation: people stay, « Garde-corps » comes before « Pose ».
+    by_text = report.ordered(REPORT_DESIGNATION, descending=True)
+    assert _shape(by_text) == [
+        ("Karim", [("5301", [6]), ("5293", [4.5, 8]), ("5293-2", [3.5])]),
+        ("Romain", [("5293", [7.5])]),
+    ]
+    assert by_text.total == report.total
+    assert len(by_text.unsplit) == len(report.unsplit) == 1
+    # The ways out read the lines in the order shown.
+    assert [row.hours for row in records(by_text)][:3] == [6, 4.5, 8]
+
+
+# -- rows left out of the total -------------------------------------------------
+
+
+def test_overview_counts_again_without_the_rows_left_out() -> None:
+    overview = build_overview(overview_sheets(), PROJECTS)
+
+    kept = overview.without({"(sans n°)", "ATELIER", "6001"})
+
+    assert _numbers(kept) == ["5301", "5293", "5293-2", "4947", "5301 / 5293"]
+    assert kept.total == overview.total - 0.5 - 3 - 2
+    # Sam had hours on those rows only: no column is kept for him.
+    assert [sheet for sheet, _name in kept.people] == ["Karim", "Romain", "Loic"]
+    assert kept.hours_of("Sam") == 0
+    assert kept.numbers == ("5301", "5293", "5293-2", "4947")
+    assert (kept.start, kept.end) == (overview.start, overview.end)
+    assert overview.without(()) is overview
+
+
+def test_a_page_whose_total_leaves_rows_out_says_so(tmp_path: Path) -> None:
+    kept = build_overview(overview_sheets(), PROJECTS).without({"ATELIER", "4947"})
+
+    assert left_out_text(0) == ""
+    assert left_out_text(1) == "1 ligne décochée, non comptée"
+    page = overview_html(kept, left_out=2)
+    assert "2 lignes décochées, non comptées" in page
+    assert "ATELIER" not in page
+    assert "décochée" not in overview_html(kept)
+    path = tmp_path / "globale.xlsx"
+    write_overview_xlsx(kept, path, wanted=OverviewFilter(client="commune"), left_out=2)
+    sheet = load_workbook(path)["Vue globale"]
+    assert [sheet[f"A{row}"].value for row in (3, 4)] == [
+        "Filtre : client « commune »",
+        "2 lignes décochées, non comptées",
+    ]

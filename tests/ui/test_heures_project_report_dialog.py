@@ -9,8 +9,9 @@ from typing import Any
 
 import pytest
 from openpyxl import load_workbook
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QPushButton
+from PySide6.QtWidgets import QPushButton, QTreeWidget
 
 from projectflow.core.heures.models import PersonSheet, TimeEntry
 from projectflow.core.heures.project_groups import ProjectGroup, ProjectGroups
@@ -454,3 +455,291 @@ def test_many_numbers_wrap_instead_of_widening_the_window(qtbot: Any) -> None:
 
     assert dialog.width() == width
     assert dialog.chips.width() <= width
+
+
+# -- sorting and widths of the columns ------------------------------------------
+
+
+def _titles(tree: QTreeWidget) -> list[str]:
+    return [tree.headerItem().text(column) for column in range(tree.columnCount())]
+
+
+def _sorted_by(dialog_columns: Any, tree: QTreeWidget) -> tuple[str, bool] | None:
+    """Title carrying the arrow and whether it points down; None when no title has one."""
+    marked = [
+        tree.headerItem().text(column)
+        for column in range(tree.columnCount())
+        if not tree.headerItem().icon(column).isNull()
+    ]
+    assert len(marked) <= 1
+    return (marked[0], dialog_columns.descending) if marked else None
+
+
+def _click_title(qtbot: Any, tree: QTreeWidget, column: int) -> None:
+    header = tree.header()
+    spot = QPoint(header.sectionViewportPosition(column) + 12, header.height() // 2)
+    qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=spot)
+
+
+def _widths(tree: QTreeWidget) -> list[int]:
+    return [tree.header().sectionSize(column) for column in range(tree.columnCount())]
+
+
+def test_a_click_on_a_title_sorts_the_overview_and_the_total_stays_last(qtbot: Any) -> None:
+    dialog = _dialog(qtbot)
+    dialog.show_view(VIEW_OVERVIEW)
+    tree = dialog.overview_tree
+    total = tree.columnCount() - 1
+
+    # Hours open on the largest: that is what one looks for.
+    _click_title(qtbot, tree, total)
+    assert [row[0] for row in _overview_rows(dialog)] == [
+        "5293",
+        "5301 / 5293",
+        "5301",
+        "5293-2",
+        "Total",
+    ]
+    assert _sorted_by(dialog.overview_columns, tree) == ("Total", True)
+    assert dialog.overview_total_label.text() == "32 h"
+
+    _click_title(qtbot, tree, total)
+    assert [row[0] for row in _overview_rows(dialog)] == [
+        "5293-2",
+        "5301",
+        "5301 / 5293",
+        "5293",
+        "Total",
+    ]
+    assert _sorted_by(dialog.overview_columns, tree) == ("Total", False)
+
+    # A third click gives the order of the start back.
+    _click_title(qtbot, tree, total)
+    assert [row[0] for row in _overview_rows(dialog)][:2] == ["5301", "5293"]
+    assert _sorted_by(dialog.overview_columns, tree) is None
+
+    # A text column opens from A to Z, the rows without one last.
+    _click_title(qtbot, tree, 2)
+    assert [row[0] for row in _overview_rows(dialog)] == [
+        "5293",
+        "5293-2",
+        "5301",
+        "5301 / 5293",
+        "Total",
+    ]
+    assert _sorted_by(dialog.overview_columns, tree) == ("Client", False)
+
+
+def test_the_sort_follows_someone_through_the_filter_and_into_the_ways_out(qtbot: Any) -> None:
+    dialog = _dialog(qtbot)
+    dialog.show_view(VIEW_OVERVIEW)
+    tree = dialog.overview_tree
+
+    dialog.overview_columns.toggle(4)
+    assert _sorted_by(dialog.overview_columns, tree) == ("Romain", True)
+    assert [row[0] for row in _overview_rows(dialog)] == [
+        "5301 / 5293",
+        "5293",
+        "5301",
+        "5293-2",
+        "Total",
+    ]
+    dialog.copy()
+    copied = [line.split("\t")[0] for line in QGuiApplication.clipboard().text().splitlines()]
+    assert copied == ["N° projet", "5301 / 5293", "5293", "5301", "5293-2", "Total"]
+
+    # Romain has nothing at this client: his column goes, and comes back sorted.
+    dialog.client_filter.setText("régie")
+    assert _titles(tree) == ["N° projet", "Désignation", "Client", "Karim Benali", "Total"]
+    assert _sorted_by(dialog.overview_columns, tree) is None
+    dialog.client_filter.clear()
+    assert _sorted_by(dialog.overview_columns, tree) == ("Romain", True)
+    assert _overview_rows(dialog)[0][0] == "5301 / 5293"
+
+
+def test_the_detail_sorts_every_level_and_keeps_the_total_below(qtbot: Any) -> None:
+    dialog = _dialog(qtbot)
+    dialog.number_edit.setText("5293")
+    dialog.add_typed()
+
+    dialog.detail_columns.toggle(COL_HOURS)
+    assert _sorted_by(dialog.detail_columns, dialog.tree) == ("Heures", True)
+    assert [name for name, _hours in _top_rows(dialog)][:2] == ["Karim Benali", "Romain"]
+
+    dialog.detail_columns.toggle(COL_HOURS)
+    assert _top_rows(dialog) == [
+        ("Romain", "7.5"),
+        ("Karim Benali", "11.5"),
+        ("Total", "19"),
+        ("À répartir (non compté)", "9"),
+    ]
+    karim = dialog.tree.topLevelItem(1)
+    assert [karim.child(row).text(COL_NAME) for row in range(karim.childCount())] == [
+        "5293-2",
+        "5293",
+    ]
+    assert dialog.report().people[0].sheet == "Romain"
+
+
+def test_columns_keep_the_width_they_were_given(qtbot: Any) -> None:
+    dialog = _dialog(qtbot)
+    dialog.show_view(VIEW_OVERVIEW)
+    tree = dialog.overview_tree
+    header = tree.header()
+    qtbot.waitUntil(lambda: tree.viewport().width() > 600)
+
+    # The designation takes the room the others leave: the list is as wide as its frame.
+    qtbot.waitUntil(lambda: sum(_widths(tree)) == tree.viewport().width())
+
+    header.resizeSection(0, 200)
+    assert sum(_widths(tree)) == tree.viewport().width()
+    dialog.designation_filter.setText("garde")
+    dialog.designation_filter.clear()
+    assert _widths(tree)[0] == 200
+
+    # Once dragged itself, the designation stays as set, whatever the window does.
+    header.resizeSection(1, 420)
+    dialog.overview_columns.toggle(0)
+    dialog.resize(dialog.width() + 120, dialog.height())
+    qtbot.wait(50)
+    assert _widths(tree)[:2] == [200, 420]
+
+
+def test_every_column_of_the_detail_can_be_dragged(qtbot: Any) -> None:
+    dialog = _dialog(qtbot)
+    dialog.number_edit.setText("5293")
+    dialog.add_typed()
+    header = dialog.tree.header()
+    qtbot.waitUntil(lambda: sum(_widths(dialog.tree)) == dialog.tree.viewport().width())
+
+    header.resizeSection(COL_HOURS, 150)
+    header.resizeSection(1, 260)
+    dialog.subprojects_box.setChecked(False)
+
+    assert _widths(dialog.tree)[1:] == [260, 150]
+
+
+# -- rows unchecked to adjust the total ------------------------------------------
+
+
+def _checks(dialog: ProjectReportDialog) -> dict[str, bool]:
+    tree = dialog.overview_tree
+    states = {}
+    for index in range(tree.topLevelItemCount()):
+        item = tree.topLevelItem(index)
+        if item.text(0) != "Total":
+            states[item.text(0)] = item.checkState(0) == Qt.CheckState.Checked
+    return states
+
+
+def _click_row(qtbot: Any, tree: QTreeWidget, number: str, column: int = 1) -> None:
+    item = next(
+        tree.topLevelItem(index)
+        for index in range(tree.topLevelItemCount())
+        if tree.topLevelItem(index).text(0) == number
+    )
+    spot = tree.visualItemRect(item).center()
+    spot.setX(tree.header().sectionViewportPosition(column) + 20)
+    qtbot.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=spot)
+
+
+def test_a_click_on_a_row_takes_it_out_of_the_totals(qtbot: Any) -> None:
+    dialog = _dialog(qtbot)
+    dialog.show_view(VIEW_OVERVIEW)
+    tree = dialog.overview_tree
+    assert all(_checks(dialog).values())
+    assert not dialog.check_all_button.isEnabled()
+
+    # Anywhere on the row, not only on its box.
+    _click_row(qtbot, tree, "5301 / 5293", column=4)
+
+    assert _checks(dialog) == {"5301": True, "5293": True, "5293-2": True, "5301 / 5293": False}
+    # The row stays in the list with its hours; the totals no longer hold them.
+    assert _overview_rows(dialog) == [
+        ["5301", "Portail parking", "Régie", "4", "", "4"],
+        ["5293", "Garde-corps école", "Commune", "8", "7.5", "15.5"],
+        ["5293-2", "Garde-corps école", "Commune", "3.5", "", "3.5"],
+        ["5301 / 5293", "Plusieurs n° dans la même case", "", "", "9", "9"],
+        ["Total", "", "", "15.5", "7.5", "23"],
+    ]
+    assert dialog.overview_total_label.text() == "23 h"
+    assert dialog.overview_summary_label.text() == (
+        "4 n° · 1 ligne décochée, non comptée · 2 personnes"
+    )
+    assert dialog.unchecked_rows() == {"5301 / 5293"}
+    assert dialog.overview().total == 23
+
+    # A second click counts it again; the total row itself answers no click.
+    _click_row(qtbot, tree, "5301 / 5293")
+    _click_row(qtbot, tree, "Total")
+    assert all(_checks(dialog).values())
+    assert dialog.overview_total_label.text() == "32 h"
+    assert dialog.overview_summary_label.text() == "4 n° · 2 personnes"
+
+
+def test_unchecked_rows_stay_out_through_the_sort_the_filter_and_the_ways_out(
+    qtbot: Any, tmp_path: Path
+) -> None:
+    dialog = _dialog(qtbot)
+    dialog.show_view(VIEW_OVERVIEW)
+    dialog.set_row_checked("5293", checked=False)
+    dialog.set_row_checked("5301 / 5293", checked=False)
+
+    # Romain has nothing left that counts: his column stays on screen, at zero.
+    assert _overview_rows(dialog)[-1] == ["Total", "", "", "7.5", "0", "7.5"]
+    dialog.overview_columns.toggle(5)
+    assert _checks(dialog) == {"5293": False, "5301 / 5293": False, "5301": True, "5293-2": True}
+    assert dialog.overview_total_label.text() == "7.5 h"
+
+    dialog.copy()
+    # The decimal sign of the copy is the one of the poste: a comma here, a point elsewhere.
+    copied = [
+        line.replace(",", ".").split(chr(9))
+        for line in QGuiApplication.clipboard().text().splitlines()
+    ]
+    assert copied == [
+        ["N° projet", "Désignation", "Client", "Karim Benali", "Total"],
+        ["5301", "Portail parking", "Régie", "4", "4"],
+        ["5293-2", "Garde-corps école", "Commune", "3.5", "3.5"],
+        ["Total", "", "", "7.5", "7.5"],
+    ]
+    assert dialog.export_xlsx(tmp_path / "globale.xlsx")
+    sheet = load_workbook(tmp_path / "globale.xlsx")["Vue globale"]
+    assert sheet["A3"].value == "2 lignes décochées, non comptées"
+    assert dialog.export_pdf(tmp_path / "globale.pdf")
+
+    # Under a filter only the rows shown are told as left out.
+    dialog.client_filter.setText("commune")
+    assert _checks(dialog) == {"5293": False, "5293-2": True}
+    assert dialog.overview_summary_label.text() == (
+        "2 n° sur 4 · 1 ligne décochée, non comptée · 1 personne"
+    )
+    assert dialog.overview_total_label.text() == "3.5 h"
+
+    # The detail takes the checked numbers only.
+    dialog.detail_shown_numbers()
+    assert dialog.numbers() == ("5293-2",)
+
+
+def test_every_row_shown_is_unchecked_or_checked_at_once(qtbot: Any) -> None:
+    dialog = _dialog(qtbot)
+    dialog.show_view(VIEW_OVERVIEW)
+
+    dialog.uncheck_all_button.click()
+    assert not any(_checks(dialog).values())
+    assert dialog.overview_total_label.text() == "0 h"
+    assert _overview_rows(dialog)[-1] == ["Total", "", "", "0", "0", "0"]
+    # Nothing counted: nothing to send out, nothing to detail.
+    assert not any(control.isEnabled() for control in dialog.export_buttons.values())
+    assert not dialog.detail_button.isEnabled()
+    assert not dialog.uncheck_all_button.isEnabled()
+
+    dialog.set_row_checked("5301", checked=True)
+    assert dialog.overview_total_label.text() == "4 h"
+    assert all(control.isEnabled() for control in dialog.export_buttons.values())
+
+    # Only the rows shown are checked again: the others keep what the reader chose.
+    dialog.client_filter.setText("commune")
+    dialog.check_all_button.click()
+    dialog.client_filter.clear()
+    assert _checks(dialog) == {"5301": True, "5293": True, "5293-2": True, "5301 / 5293": False}

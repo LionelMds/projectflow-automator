@@ -337,10 +337,24 @@ def overview_period_text(overview: ProjectOverview) -> str:
     return f"du {day_text(overview.start)} au {day_text(overview.end)}"
 
 
-def _overview_heading(overview: ProjectOverview, wanted: OverviewFilter, printed: str) -> list[str]:
+def left_out_text(count: int) -> str:
+    """``2 lignes décochées, non comptées``; empty when every row counts."""
+    if not count:
+        return ""
+    return (
+        "1 ligne décochée, non comptée" if count == 1 else f"{count} lignes décochées, non comptées"
+    )
+
+
+def _overview_heading(
+    overview: ProjectOverview, wanted: OverviewFilter, printed: str, left_out: int = 0
+) -> list[str]:
     heading = [OVERVIEW_TITLE, f"Période : {overview_period_text(overview)}"]
     if filter_text(wanted):
         heading.append(f"Filtre : {filter_text(wanted)}")
+    if left_out:
+        # A total that leaves rows out must say so to whoever reads the page later.
+        heading.append(left_out_text(left_out).capitalize())
     if printed:
         heading.append(printed)
     return heading
@@ -364,6 +378,7 @@ def write_overview_xlsx(
     *,
     wanted: OverviewFilter | None = None,
     printed: str = "",
+    left_out: int = 0,
 ) -> None:
     """Write a new workbook with the overview as shown: hours are numbers there."""
     workbook = Workbook()
@@ -371,7 +386,7 @@ def write_overview_xlsx(
     sheet = workbook.create_sheet("Vue globale")
     if default is not None:
         workbook.remove(default)
-    heading = _overview_heading(overview, wanted or OverviewFilter(), printed)
+    heading = _overview_heading(overview, wanted or OverviewFilter(), printed, left_out)
     for index, text in enumerate(heading, start=1):
         cell = sheet.cell(row=index, column=1, value=text)
         if index == 1:
@@ -392,9 +407,10 @@ def overview_html(
     wanted: OverviewFilter | None = None,
     printed: str = "",
     decimal: str = ".",
+    left_out: int = 0,
 ) -> str:
     """Printable page of the overview as shown."""
-    title, *lines = _overview_heading(overview, wanted or OverviewFilter(), printed)
+    title, *lines = _overview_heading(overview, wanted or OverviewFilter(), printed, left_out)
     parts = [
         f"<html><head><meta charset='utf-8'><style>{_STYLE}</style></head><body>",
         f"<h2>{html.escape(title)}</h2>",

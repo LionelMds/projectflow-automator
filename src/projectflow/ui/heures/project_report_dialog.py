@@ -28,7 +28,15 @@ from PySide6.QtCore import (
     Qt,
     QTimer,
 )
-from PySide6.QtGui import QFont, QGuiApplication, QPageLayout, QPageSize, QPdfWriter, QTextDocument
+from PySide6.QtGui import (
+    QBrush,
+    QFont,
+    QGuiApplication,
+    QPageLayout,
+    QPageSize,
+    QPdfWriter,
+    QTextDocument,
+)
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -39,7 +47,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QHBoxLayout,
-    QHeaderView,
     QInputDialog,
     QLineEdit,
     QPushButton,
@@ -53,6 +60,10 @@ from PySide6.QtWidgets import (
 from projectflow.core.heures.models import PersonSheet, format_hours
 from projectflow.core.heures.project_groups import ProjectGroup, ProjectGroups
 from projectflow.core.heures.project_report import (
+    REPORT_DESIGNATION,
+    REPORT_HOURS,
+    REPORT_NAME,
+    OverviewColumn,
     OverviewFilter,
     ProjectOverview,
     ProjectReport,
@@ -64,6 +75,7 @@ from projectflow.core.heures.project_report import (
 )
 from projectflow.core.heures.project_report_export import (
     day_text,
+    left_out_text,
     line_designation,
     overview_html,
     overview_table,
@@ -81,9 +93,10 @@ from projectflow.core.heures.projects import ProjectDirectory, looks_like_number
 from projectflow.exceptions import ConfigError
 from projectflow.platform.paths import documents_dir
 from projectflow.ui.dialogs.planning_absence import date_edit_style_sheet
-from projectflow.ui.theme import body_font
+from projectflow.ui.theme import body_font, current_theme
 from projectflow.ui.widgets.flow_layout import FlowLayout
 from projectflow.ui.widgets.industry import button, field, hbox, label, rule
+from projectflow.ui.widgets.list_columns import ListColumn, ListColumns
 
 TITLE: Final = "Heures par projet"
 FREE_SELECTION: Final = "Sélection libre"
@@ -94,8 +107,11 @@ START_HINT: Final = (
 COL_NAME: Final = 0
 COL_DESIGNATION: Final = 1
 COL_HOURS: Final = 2
-NAME_WIDTH: Final = 300
-HOURS_WIDTH: Final = 110
+DETAIL_COLUMNS: Final = (
+    ListColumn(REPORT_NAME, "Personne · n° · jour", 300),
+    ListColumn(REPORT_DESIGNATION, "Désignation"),
+    ListColumn(REPORT_HOURS, "Heures", 110, largest_first=True, right=True),
+)
 SUGGESTIONS_WIDTH: Final = 520
 PRINT_POINT_SIZE: Final = 10.0
 OVERVIEW_PRINT_POINT_SIZE: Final = 8.0
@@ -110,8 +126,14 @@ OVERVIEW_CLIENT_WIDTH: Final = 170
 OVERVIEW_HOURS_WIDTH: Final = 84
 OVERVIEW_HINT: Final = (
     "Toutes les heures saisies, un n° par ligne et une personne par colonne. Filtrez par un "
-    "mot de la désignation ou du client, puis « Détailler ces n° » pour voir les lignes."
+    "mot de la désignation ou du client, puis « Détailler ces n° » pour voir les lignes. Un "
+    "clic sur une ligne la décoche : elle reste affichée mais ne compte plus dans le total."
 )
+DETAIL_TOOLTIP: Final = (
+    "Reprendre les n° cochés dans « Par n° de projet » : les lignes de chacun, "
+    "et un groupe à enregistrer"
+)
+UNCHECKED_TONE: Final = "neutral-500"
 MAX_DETAILED_NUMBERS: Final = 60
 """Beyond this the first view would be a wall of chips: the filter must narrow first."""
 _FILE_UNSAFE: Final = re.compile(r'[\\/:*?"<>|]+')
@@ -168,7 +190,10 @@ class ProjectReportDialog(QDialog):
         self._report = ProjectReport(ProjectSelection())
         self._view = VIEW_DETAIL
         self._all_projects = ProjectOverview()
+        self._overview_shown = ProjectOverview()
         self._overview = ProjectOverview()
+        self._unchecked: set[str] = set()
+        self._overview_total_item: QTreeWidgetItem | None = None
 
         self.group_combo = QComboBox()
         self.group_combo.setMinimumWidth(240)
@@ -219,20 +244,12 @@ class ProjectReportDialog(QDialog):
         self.warning_label = label("", tone="error", wrap=True)
         self.warning_label.setVisible(False)
         self.tree = QTreeWidget()
-        self.tree.setColumnCount(3)
-        self.tree.setHeaderLabels(["Personne · n° · jour", "Désignation", "Heures"])
         self.tree.setUniformRowHeights(True)
         self.tree.setSelectionMode(QTreeWidget.SelectionMode.NoSelection)
         self.tree.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        header = self.tree.header()
-        if header is not None:
-            header.setStretchLastSection(False)
-            header.setSectionResizeMode(COL_NAME, QHeaderView.ResizeMode.Interactive)
-            header.setSectionResizeMode(COL_DESIGNATION, QHeaderView.ResizeMode.Stretch)
-            header.setSectionResizeMode(COL_HOURS, QHeaderView.ResizeMode.Fixed)
-            header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        self.tree.setColumnWidth(COL_NAME, NAME_WIDTH)
-        self.tree.setColumnWidth(COL_HOURS, HOURS_WIDTH)
+        self.detail_columns = ListColumns(self.tree)
+        self.detail_columns.lay_out(DETAIL_COLUMNS)
+        self.detail_columns.sort_changed.connect(self._refresh)
         self.expand_button = button("Tout déplier", "ghost")
         self.expand_button.clicked.connect(self.tree.expandAll)
         self.collapse_button = button("Replier", "ghost")
@@ -277,16 +294,24 @@ class ProjectReportDialog(QDialog):
         self.overview_total_label = label("", "num-lg")
         self.overview_summary_label = label("", "small", wrap=True)
         self.detail_button = button("Détailler ces n°")
-        self.detail_button.setToolTip(
-            "Reprendre les n° affichés dans « Par n° de projet » : les lignes de chacun, "
-            "et un groupe à enregistrer"
-        )
+        self.detail_button.setToolTip(DETAIL_TOOLTIP)
         self.detail_button.clicked.connect(self.detail_shown_numbers)
+        self.check_all_button = button("Tout cocher", "ghost")
+        self.check_all_button.setToolTip("Compter toutes les lignes affichées")
+        self.check_all_button.clicked.connect(self.check_all)
+        self.uncheck_all_button = button("Tout décocher", "ghost")
+        self.uncheck_all_button.setToolTip(
+            "Ne compter aucune des lignes affichées, pour cocher ensuite celles qu'on veut"
+        )
+        self.uncheck_all_button.clicked.connect(self.uncheck_all)
         self.overview_tree = QTreeWidget()
         self.overview_tree.setRootIsDecorated(False)
         self.overview_tree.setUniformRowHeights(True)
         self.overview_tree.setSelectionMode(QTreeWidget.SelectionMode.NoSelection)
         self.overview_tree.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.overview_tree.itemClicked.connect(self._on_overview_row_clicked)
+        self.overview_columns = ListColumns(self.overview_tree)
+        self.overview_columns.sort_changed.connect(self._refresh_overview)
 
         groups_row = hbox(self.group_combo, self.save_group_button, self.delete_group_button, 1)
         numbers_row = hbox(self.number_edit, self.add_button, self.subprojects_box, 1, spacing=8)
@@ -314,6 +339,8 @@ class ProjectReportDialog(QDialog):
         filters_row.addWidget(field("Client", self.client_filter), 1)
         overview_row = hbox(self.overview_total_label, self.overview_summary_label, spacing=16)
         overview_row.setStretchFactor(self.overview_summary_label, 1)
+        overview_row.addWidget(self.check_all_button)
+        overview_row.addWidget(self.uncheck_all_button)
         overview_row.addWidget(self.detail_button)
         overview_page = QWidget()
         overview = QVBoxLayout(overview_page)
@@ -575,7 +602,11 @@ class ProjectReportDialog(QDialog):
         return self._report
 
     def _refresh(self) -> None:
-        self._report = build_report(self._sheets, self.selection(), self._projects)
+        asked_column = self.detail_columns.sort_key
+        self._report = build_report(self._sheets, self.selection(), self._projects).ordered(
+            asked_column if isinstance(asked_column, str) else None,
+            descending=self.detail_columns.descending,
+        )
         report = self._report
         self._fill_tree(report)
         asked = not report.selection.is_empty
@@ -628,82 +659,159 @@ class ProjectReportDialog(QDialog):
         )
 
     def overview(self) -> ProjectOverview:
-        """Return the overview as shown, filters applied."""
+        """Return the overview as counted: filters applied, unchecked rows left out."""
         return self._overview
 
     def _refresh_overview(self) -> None:
-        wanted = self.overview_filter()
-        self._overview = self._all_projects.filtered(wanted)
+        asked_column = self.overview_columns.sort_key
+        self._overview_shown = self._all_projects.filtered(self.overview_filter()).ordered(
+            asked_column if isinstance(asked_column, OverviewColumn) else None,
+            descending=self.overview_columns.descending,
+        )
+        self._fill_overview(self._overview_shown)
+        self._count_overview()
+
+    def _left_out(self) -> set[str]:
+        """Rows shown and unchecked: a row a filter hides is not counted anyway."""
+        return {row.number for row in self._overview_shown.rows} & self._unchecked
+
+    def _count_overview(self) -> None:
+        """Count the checked rows again: total row, figures above the list, ways out."""
+        shown = self._overview_shown
+        left_out = self._left_out()
+        self._overview = shown.without(left_out)
         overview = self._overview
-        self._fill_overview(overview)
+        if self._overview_total_item is not None:
+            totals = [*(overview.hours_of(sheet) for sheet, _name in shown.people), overview.total]
+            for column, value in enumerate(totals, start=OVERVIEW_LEAD):
+                self._overview_total_item.setText(column, format_hours(value))
         self.overview_total_label.setText(f"{format_hours(overview.total)} h")
-        count = len(overview.rows)
+        count = len(shown.rows)
         if not self._all_projects.rows:
             summary = "Aucune heure saisie sur cette période."
         elif not count:
             summary = "Aucun n° ne correspond à ce filtre."
         else:
             people = len(overview.people)
-            summary = " · ".join(
-                [
-                    f"{count} n°"
-                    if wanted.is_empty
-                    else f"{count} n° sur {len(self._all_projects.rows)}",
-                    f"{people} personne" + ("s" if people > 1 else ""),
-                ]
-            )
+            parts = [
+                f"{count} n°"
+                if self.overview_filter().is_empty
+                else f"{count} n° sur {len(self._all_projects.rows)}"
+            ]
+            if left_out:
+                parts.append(left_out_text(len(left_out)))
+            parts.append(f"{people} personne" + ("s" if people > 1 else ""))
+            summary = " · ".join(parts)
         self.overview_summary_label.setText(summary)
+        self.check_all_button.setEnabled(bool(left_out))
+        self.uncheck_all_button.setEnabled(len(left_out) < count)
         numbers = len(overview.numbers)
         self.detail_button.setEnabled(0 < numbers <= MAX_DETAILED_NUMBERS)
         self.detail_button.setToolTip(
-            "Reprendre les n° affichés dans « Par n° de projet » : les lignes de chacun, "
-            "et un groupe à enregistrer"
+            DETAIL_TOOLTIP
             if numbers <= MAX_DETAILED_NUMBERS
-            else f"Filtrez d'abord : {numbers} n° affichés, {MAX_DETAILED_NUMBERS} au plus."
+            else f"Filtrez d'abord : {numbers} n° cochés, {MAX_DETAILED_NUMBERS} au plus."
         )
         self._refresh_exports()
 
     def _fill_overview(self, overview: ProjectOverview) -> None:
         tree = self.overview_tree
         tree.clear()
+        self._overview_total_item = None
         table = overview_table(overview)
         headers = [str(cell) for cell in table[0]]
-        tree.setColumnCount(len(headers))
-        tree.setHeaderLabels(headers)
+        widths = (OVERVIEW_NUMBER_WIDTH, 0, OVERVIEW_CLIENT_WIDTH)
+        self.overview_columns.lay_out(
+            [
+                ListColumn(
+                    column,
+                    title,
+                    OVERVIEW_HOURS_WIDTH if column.is_hours else widths[index],
+                    largest_first=column.is_hours,
+                    right=column.is_hours,
+                )
+                for index, (column, title) in enumerate(zip(overview.columns, headers, strict=True))
+            ]
+        )
+        if not overview.rows:
+            return
         last = len(headers) - 1
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         bold = QFont(tree.font())
         bold.setBold(True)
-        header_item = tree.headerItem()
-        for column in range(OVERVIEW_LEAD, len(headers)):
-            header_item.setTextAlignment(column, right)
-        for row_index, row in enumerate(table[1:], start=1):
-            total_row = row_index == len(table) - 1
-            if total_row and not overview.rows:
-                break
-            texts = [_cell_text(cell, blank_zero=not total_row) for cell in row]
+        for row, cells in zip(overview.rows, table[1:-1], strict=True):
+            texts = [_cell_text(cell, blank_zero=True) for cell in cells]
             item = QTreeWidgetItem(tree, texts)
+            # The whole row answers a click, not only its box: see ``_on_overview_row_clicked``.
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsUserCheckable)
+            item.setData(0, Qt.ItemDataRole.UserRole, row.number)
             for column in range(OVERVIEW_LEAD, len(headers)):
                 item.setTextAlignment(column, right)
             item.setToolTip(1, texts[1])
-            for column in (0, last) if not total_row else range(len(headers)):
+            for column in (0, last):
                 item.setFont(column, bold)
-        header = tree.header()
-        header.setStretchLastSection(False)
+            self._show_checked(item, checked=row.number not in self._unchecked)
+        total = QTreeWidgetItem(tree, [_cell_text(cell, blank_zero=False) for cell in table[-1]])
         for column in range(len(headers)):
-            header.setSectionResizeMode(
-                column,
-                QHeaderView.ResizeMode.Stretch
-                if column == 1
-                else QHeaderView.ResizeMode.Interactive,
-            )
-        tree.setColumnWidth(0, OVERVIEW_NUMBER_WIDTH)
-        tree.setColumnWidth(2, OVERVIEW_CLIENT_WIDTH)
-        for column in range(OVERVIEW_LEAD, len(headers)):
-            tree.setColumnWidth(column, OVERVIEW_HOURS_WIDTH)
+            total.setFont(column, bold)
+            if column >= OVERVIEW_LEAD:
+                total.setTextAlignment(column, right)
+        self._overview_total_item = total
+
+    def _show_checked(self, item: QTreeWidgetItem, *, checked: bool) -> None:
+        item.setCheckState(0, Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+        tone = None if checked else QBrush(current_theme().color(UNCHECKED_TONE))
+        for column in range(item.columnCount()):
+            item.setData(column, Qt.ItemDataRole.ForegroundRole, tone)
+
+    def _row_items(self) -> list[tuple[str, QTreeWidgetItem]]:
+        """Rows of the list with the number each stands for; the total row has none."""
+        tree = self.overview_tree
+        found: list[tuple[str, QTreeWidgetItem]] = []
+        for index in range(tree.topLevelItemCount()):
+            item = tree.topLevelItem(index)
+            number = item.data(0, Qt.ItemDataRole.UserRole) if item is not None else None
+            if item is not None and isinstance(number, str):
+                found.append((number, item))
+        return found
+
+    def _on_overview_row_clicked(self, item: QTreeWidgetItem, _column: int = 0) -> None:
+        number = item.data(0, Qt.ItemDataRole.UserRole)
+        if isinstance(number, str):
+            self.set_row_checked(number, checked=number in self._unchecked)
+
+    def unchecked_rows(self) -> frozenset[str]:
+        """Rows of the overview the reader left out of the total."""
+        return frozenset(self._unchecked)
+
+    def set_row_checked(self, number: str, *, checked: bool) -> None:
+        """Count the row of ``number`` in the totals of the overview, or leave it out."""
+        if checked:
+            self._unchecked.discard(number)
+        else:
+            self._unchecked.add(number)
+        # In place: filling the list again would send a long list back to its top.
+        for shown, item in self._row_items():
+            if shown == number:
+                self._show_checked(item, checked=checked)
+        self._count_overview()
+
+    def check_all(self) -> None:
+        """Count every row shown again."""
+        self._unchecked -= {row.number for row in self._overview_shown.rows}
+        for _number, item in self._row_items():
+            self._show_checked(item, checked=True)
+        self._count_overview()
+
+    def uncheck_all(self) -> None:
+        """Leave every row shown out, to pick afterwards the few that count."""
+        self._unchecked |= {row.number for row in self._overview_shown.rows}
+        for _number, item in self._row_items():
+            self._show_checked(item, checked=False)
+        self._count_overview()
 
     def detail_shown_numbers(self) -> None:
-        """Take the numbers of the overview as the selection of the first view."""
+        """Take the checked numbers of the overview as the selection of the first view."""
         numbers = self._overview.numbers
         if not numbers or len(numbers) > MAX_DETAILED_NUMBERS:
             return
@@ -833,7 +941,11 @@ class ProjectReportDialog(QDialog):
             return self._saved(
                 path,
                 lambda p: write_overview_xlsx(
-                    self._overview, p, wanted=self.overview_filter(), printed=self._printed()
+                    self._overview,
+                    p,
+                    wanted=self.overview_filter(),
+                    printed=self._printed(),
+                    left_out=len(self._left_out()),
                 ),
             )
         return self._saved(path, lambda p: write_xlsx(self._report, p, printed=self._printed()))
@@ -864,6 +976,7 @@ class ProjectReportDialog(QDialog):
                 wanted=self.overview_filter(),
                 printed=self._printed(),
                 decimal=self._decimal(),
+                left_out=len(self._left_out()),
             )
         else:
             page = to_html(self._report, printed=self._printed(), decimal=self._decimal())

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Heures, fiche sur OneDrive : ce qu'on effacait n'etait pas efface dans la fiche Excel. Un
+  n° de projet ou une designation retires d'une ligne, une ligne supprimee, une nuit raccourcie
+  restaient dans le classeur et revenaient au rechargement (Excel en ligne ignore une case
+  envoyee « vide » sous la forme null ; elle part maintenant comme texte vide). Les fiches
+  enregistrees dans un fichier local n'etaient pas touchees. A refaire apres la mise a jour :
+  les effacements faits jusqu'ici, la ou la ligne est revenue.
+- Heures par projet : un clic sur le titre d'une colonne trie la liste (un deuxieme inverse,
+  un troisieme rend l'ordre de depart) ; les heures s'ouvrent sur les plus grandes, les cases
+  vides restent en bas et le total reste la derniere ligne. Les sorties (copier, Excel, CSV,
+  PDF, impression) suivent l'ordre affiche. Toutes les colonnes se tirent par leur bord, la
+  designation comprise, et gardent leur largeur tant que la fenetre est ouverte.
+- Heures par projet, vue globale : un clic sur une ligne la decoche. Elle reste affichee en
+  gris, mais ne compte plus dans le total, les totaux par personne, les sorties ni « Detailler
+  ces n° ». « Tout cocher » et « Tout decocher » agissent sur les lignes affichees. Un Excel,
+  un PDF ou une impression dont le total laisse des lignes de cote le dit dans son en-tete.
+- Heures par projet, vue globale : la ligne « (sans n°) » reprenait la designation d'une seule
+  saisie (« Absent le matin ») ; elle affiche « Lignes sans n° de projet ».
+
 ## 0.1.88
 
 - Heures : nouveau bouton « Heures par projet… » (postes de bureau). Il donne les heures de

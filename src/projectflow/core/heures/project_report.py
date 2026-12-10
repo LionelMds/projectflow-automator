@@ -10,16 +10,37 @@ that the totals can always be traced back to what was typed.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Sequence
+from dataclasses import dataclass, replace
 from datetime import date
-from typing import Final
+from typing import Any, Final, TypeVar
 
 from projectflow.core.heures.codes import EntryCode, fold
 from projectflow.core.heures.models import PersonSheet, TimeEntry, round_hours
 from projectflow.core.heures.projects import ProjectDirectory, looks_like_number, short_number
 
 _SEPARATORS: Final = re.compile(r"[\s/,;+&]+")
+_DIGITS: Final = re.compile(r"\d+")
+_Item = TypeVar("_Item")
+
+
+def _natural(number: str) -> tuple[int, ...]:
+    """``5293-10`` after ``5293-2``: the figures of a number, to sort it as one reads it."""
+    return tuple(int(part) for part in _DIGITS.findall(number))
+
+
+def _sorted(
+    items: Iterable[_Item],
+    key: Callable[[_Item], Any],
+    *,
+    descending: bool = False,
+    blank: Callable[[_Item], bool] | None = None,
+) -> tuple[_Item, ...]:
+    """Sort for a column the reader clicked: blanks last either way, ties left as they were."""
+    items = tuple(items)
+    filled = [item for item in items if blank is None or not blank(item)]
+    empty = [item for item in items if blank is not None and blank(item)]
+    return (*sorted(filled, key=key, reverse=descending), *empty)
 
 
 def number_key(number: str) -> str:
@@ -98,6 +119,13 @@ class ReportLine:
 
 def _total(lines: Iterable[ReportLine]) -> float:
     return round_hours(sum(line.hours for line in lines))
+
+
+REPORT_NAME: Final = "name"
+REPORT_DESIGNATION: Final = "designation"
+REPORT_HOURS: Final = "hours"
+REPORT_COLUMNS: Final = (REPORT_NAME, REPORT_DESIGNATION, REPORT_HOURS)
+"""Columns of the report as shown: person, number or day; designation; hours."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +209,71 @@ class ProjectReport:
     def is_empty(self) -> bool:
         return not self.people and not self.unsplit
 
+    def ordered(self, column: str | None, *, descending: bool = False) -> ProjectReport:
+        """Sort every level by one column of the report; None gives it back as built.
+
+        The first column sorts each level by what it shows there: people by name, numbers
+        as numbers, lines by day. A person has no designation, so that column leaves the
+        people where they are.
+        """
+        if column is None:
+            return self
+        people = tuple(
+            replace(
+                person,
+                numbers=tuple(
+                    replace(
+                        number, lines=_ordered_lines(number.lines, column, descending=descending)
+                    )
+                    for number in _ordered_numbers(person.numbers, column, descending=descending)
+                ),
+            )
+            for person in _ordered_people(self.people, column, descending=descending)
+        )
+        return replace(
+            self, people=people, unsplit=_ordered_lines(self.unsplit, column, descending=descending)
+        )
+
+
+def _ordered_people(
+    people: tuple[PersonHours, ...], column: str, *, descending: bool
+) -> tuple[PersonHours, ...]:
+    if column == REPORT_NAME:
+        return _sorted(people, lambda person: fold(person.person), descending=descending)
+    if column == REPORT_HOURS:
+        return _sorted(people, lambda person: person.hours, descending=descending)
+    return people
+
+
+def _ordered_numbers(
+    numbers: tuple[NumberHours, ...], column: str, *, descending: bool
+) -> tuple[NumberHours, ...]:
+    if column == REPORT_HOURS:
+        return _sorted(numbers, lambda number: number.hours, descending=descending)
+    if column == REPORT_DESIGNATION:
+        return _sorted(
+            numbers,
+            lambda number: fold(number.designation),
+            descending=descending,
+            blank=lambda number: not fold(number.designation),
+        )
+    return _sorted(numbers, lambda number: _natural(number.number), descending=descending)
+
+
+def _ordered_lines(
+    lines: tuple[ReportLine, ...], column: str, *, descending: bool
+) -> tuple[ReportLine, ...]:
+    if column == REPORT_HOURS:
+        return _sorted(lines, lambda line: line.hours, descending=descending)
+    if column == REPORT_DESIGNATION:
+        return _sorted(
+            lines,
+            lambda line: fold(line.designation),
+            descending=descending,
+            blank=lambda line: not fold(line.designation),
+        )
+    return _sorted(lines, lambda line: (line.day, line.night), descending=descending)
+
 
 def _designation(entry: TimeEntry, number: str, projects: ProjectDirectory | None) -> str:
     typed = entry.designation.strip()
@@ -258,7 +351,24 @@ def build_report(
 WORKSHOP_ROW: Final = "ATELIER"
 NO_NUMBER_ROW: Final = "(sans n°)"
 SEVERAL_NUMBERS: Final = "Plusieurs n° dans la même case"
-_DIGITS: Final = re.compile(r"\d+")
+NO_NUMBER_LABEL: Final = "Lignes sans n° de projet"
+OVERVIEW_NUMBER: Final = "number"
+OVERVIEW_DESIGNATION: Final = "designation"
+OVERVIEW_CLIENT: Final = "client"
+OVERVIEW_PERSON: Final = "person"
+OVERVIEW_TOTAL: Final = "total"
+
+
+@dataclass(frozen=True, slots=True)
+class OverviewColumn:
+    """One column of the overview; ``sheet`` names the person of an hours column."""
+
+    kind: str
+    sheet: str = ""
+
+    @property
+    def is_hours(self) -> bool:
+        return self.kind in (OVERVIEW_PERSON, OVERVIEW_TOTAL)
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,6 +431,73 @@ class ProjectOverview:
         """Numbers of the true projects shown, to ask for their detail."""
         return tuple(row.number for row in self.rows if row.is_project)
 
+    @property
+    def columns(self) -> tuple[OverviewColumn, ...]:
+        """The columns as laid out: number, designation, client, everyone, total."""
+        return (
+            OverviewColumn(OVERVIEW_NUMBER),
+            OverviewColumn(OVERVIEW_DESIGNATION),
+            OverviewColumn(OVERVIEW_CLIENT),
+            *(OverviewColumn(OVERVIEW_PERSON, sheet) for sheet, _name in self.people),
+            OverviewColumn(OVERVIEW_TOTAL),
+        )
+
+    def ordered(
+        self, column: OverviewColumn | None, *, descending: bool = False
+    ) -> ProjectOverview:
+        """Sort the rows by one column; None gives them back as built.
+
+        Empty cells go last either way, as a spreadsheet does: sorting someone's hours
+        upwards must not open on a screen of blanks. Rows with no true number (workshop,
+        lines without number) are the blanks of the number column.
+        """
+        if column is None:
+            return self
+        rows = self.rows
+        if column.kind == OVERVIEW_NUMBER:
+            rows = _sorted(
+                rows,
+                lambda row: _natural(row.number),
+                descending=descending,
+                blank=lambda row: not row.is_project,
+            )
+        elif column.kind == OVERVIEW_DESIGNATION:
+            rows = _sorted(
+                rows,
+                lambda row: fold(row.designation),
+                descending=descending,
+                blank=lambda row: not fold(row.designation),
+            )
+        elif column.kind == OVERVIEW_CLIENT:
+            rows = _sorted(
+                rows,
+                lambda row: fold(row.client),
+                descending=descending,
+                blank=lambda row: not fold(row.client),
+            )
+        elif column.kind == OVERVIEW_PERSON:
+            rows = _sorted(
+                rows,
+                lambda row: row.hours_of(column.sheet),
+                descending=descending,
+                blank=lambda row: not row.hours_of(column.sheet),
+            )
+        else:
+            rows = _sorted(rows, lambda row: row.hours, descending=descending)
+        return replace(self, rows=rows)
+
+    def without(self, numbers: Collection[str]) -> ProjectOverview:
+        """Leave out the rows of ``numbers`` (those the reader unchecked) and count again.
+
+        People with no hours left go too, as under a filter.
+        """
+        if not numbers:
+            return self
+        rows = tuple(row for row in self.rows if row.number not in numbers)
+        present = {sheet for row in rows for sheet, hours in row.by_sheet if hours}
+        people = tuple(person for person in self.people if person[0] in present)
+        return replace(self, rows=rows, people=people)
+
     def filtered(self, wanted: OverviewFilter) -> ProjectOverview:
         """Keep the rows holding the words typed, and the people who worked on them."""
         if wanted.is_empty:
@@ -329,10 +506,6 @@ class ProjectOverview:
         present = {sheet for row in rows for sheet, hours in row.by_sheet if hours}
         people = tuple(person for person in self.people if person[0] in present)
         return ProjectOverview(rows, people, self.start, self.end)
-
-
-def _natural(number: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in _DIGITS.findall(number))
 
 
 def _overview_key(entry: TimeEntry) -> tuple[str, bool] | None:
@@ -353,6 +526,9 @@ def _describe(
     """Designation and client of a row; ``typed`` is what a line says of it."""
     if row == WORKSHOP_ROW:
         return "Atelier", ""
+    if row == NO_NUMBER_ROW:
+        # Lines of every kind end up here: what one of them says describes none of the others.
+        return NO_NUMBER_LABEL, ""
     if not is_project:
         return SEVERAL_NUMBERS if " / " in row else typed, ""
     found = projects.find_or_base(row) if projects is not None else None

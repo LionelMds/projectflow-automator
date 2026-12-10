@@ -708,7 +708,13 @@ récents en haut. Deux cases filtrent la liste, chacune dans sa colonne : `Dési
 (`T2`, `portail`…) et `Client`. Majuscules et accents ne comptent pas ; avec plusieurs mots,
 tous doivent s'y trouver. Le total suit ce qui est affiché.
 
-`Détailler ces n°` reprend les n° affichés dans `Par n° de projet` : on y voit les lignes de
+Un clic sur une ligne la décoche : elle reste affichée, en gris, mais ne compte plus dans le
+total, ni dans les totaux par personne. Un second clic la recompte. `Tout décocher` puis
+quelques clics ne gardent que les lignes voulues ; `Tout cocher` et `Tout décocher` agissent
+sur les lignes affichées, donc sur celles du filtre en cours. Les lignes décochées le restent
+tant que la fenêtre est ouverte, à travers les filtres et les tris.
+
+`Détailler ces n°` reprend les n° cochés dans `Par n° de projet` : on y voit les lignes de
 chacun, et la sélection peut s'enregistrer comme groupe. Après les projets viennent
 `ATELIER`, les lignes sans n° et les cases à plusieurs n° : le total sans filtre est ainsi
 celui de toutes les heures travaillées (les absences n'en font pas partie).
@@ -716,10 +722,25 @@ celui de toutes les heures travaillées (les absences n'en font pas partie).
 La localisation d'un chantier n'est pas dans le répertoire (elle n'est écrite que dans la
 fiche de chaque projet) : on la cherche par la désignation, où elle figure le plus souvent.
 
+**Trier et élargir les colonnes**
+
+Dans les deux vues, un clic sur le titre d'une colonne trie la liste par cette colonne ; une
+flèche à côté du titre le rappelle. Un deuxième clic inverse le sens, un troisième rend
+l'ordre de départ. Les colonnes d'heures s'ouvrent sur les plus grandes valeurs, les textes
+de A à Z ; les cases vides restent en bas dans les deux sens, et la ligne `Total` reste la
+dernière. Dans `Par n° de projet`, chaque niveau est trié : les personnes, puis leurs n°,
+puis leurs lignes.
+
+Tirez le bord droit d'un titre pour changer la largeur de sa colonne ; un double-clic sur ce
+bord l'ajuste au contenu. Tant qu'on n'y touche pas, `Désignation` prend la place laissée par
+les autres. Les largeurs sont gardées tant que la fenêtre est ouverte.
+
 **Sortir le résultat**
 
 `Copier` (à coller dans Excel ou un message), `Excel…` (un nouveau classeur), `CSV…` (pour un
-import), `PDF…` et `Imprimer…` sortent la vue affichée, filtres compris. Rien n'est écrit
+import), `PDF…` et `Imprimer…` sortent la vue affichée, filtres et tri compris. Les lignes
+décochées de la vue globale n'y figurent pas ; l'Excel, le PDF et l'impression indiquent
+alors en en-tête combien de lignes ont été laissées de côté. Rien n'est écrit
 dans la fiche d'heures.
 
 ## Charger une fiche existante
